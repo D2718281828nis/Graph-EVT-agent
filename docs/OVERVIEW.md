@@ -40,6 +40,7 @@ input ──► InputInspector ──► PipelinePlanner ──► EVT (POT/GPD)
 | Input inspection | `input.py` | Normalizes to `[time, channel]`, validates names, timestamps, regular sampling, missing values (`error` / `drop_rows` / `interpolate`) | `InputProfile` |
 | Orchestration | `planner.py` | Deterministic plan → act → observe state machine: chooses 1-D vs n-D route, checks baseline stationarity, records completed steps and why it stopped | `PipelinePlan` |
 | EVT detection | `evt.py` | Robust median/MAD standardization on the baseline, Top-k aggregate indicator, GPD tail fit, first run of `persistence` exceedances | `EVTDetection` |
+| 1-D DFA detection and onset | `onset.py` | Opt-in: causal rolling DFA of baseline-AR innovations, POT/GPD on its robust z-score, `amplitude`/`dfa`/`either`/`both` rules, onset refinement from the DFA contrast behind the alarm | `DFADetection`, `OnsetEstimate` |
 | AR graph | `graph.py` | Correlation of per-channel AR(p) innovations | `GraphResult` |
 | DFA graph | `graph.py` | Multiscale DFA exponents + detrended cross-correlation (DCCA-like) | `GraphResult` + `alpha`, `fluctuation` |
 | Wavelet–Kuramoto graph | `graph.py` | Morlet wavelet phases, pairwise phase-locking value, circular-shift surrogate test, Kuramoto order parameter | `GraphResult` + surrogate thresholds, order parameter |
@@ -49,10 +50,10 @@ input ──► InputInspector ──► PipelinePlanner ──► EVT (POT/GPD)
 | Agent team | `agents.py` | Role-based LLM reviewers + coordinator over bounded JSON evidence | `AgentReport` |
 | Episode labelling | `labeling.py` | Finds every declustered EVT event per recording, builds node features on the frozen baseline graph, labels sources as manual / pseudo / abstained | `EpisodeLabels` |
 | Training | `training.py` | Group-wise split, GNN/GAT training with per-epoch history, Top-1/Top-k/MRR/NLL vs. heuristic, `best_epoch` | `TrainingReport` |
-| Evaluation orchestration | `evaluation.py` | Routes each 1-D/n-D case, scores detection (hit/miss/false alarm/delay) and n-D localization | `EvaluationReport` |
+| Evaluation orchestration | `evaluation.py` | Routes each 1-D/n-D case, scores detection (hit/miss/false alarm/delay), n-D localization and, with an `onset` config, the onset error, alarm delay and per-rule early/false-alarm rates | `EvaluationReport` |
 | Progress | `progress.py` | `verbose` progress bars (tqdm or text) and `progress_callback` events | `ProgressEvent` |
 | Visualization | `visualization.py` | Detection, labelled recordings, training dashboard, attention, evaluation plots (matplotlib) | `Figure` |
-| Synthetic data | `synthetic.py` | Reproducible 1-D/n-D episodes and multi-event recordings with known source | `SyntheticEpisode` |
+| Synthetic data | `synthetic.py` | Reproducible 1-D/n-D episodes and multi-event recordings with known source; fractional Gaussian noise and Hurst-burst 1-D episodes | `SyntheticEpisode` |
 
 ### EVT detection ("when?")
 
@@ -70,6 +71,33 @@ input ──► InputInspector ──► PipelinePlanner ──► EVT (POT/GPD)
 
 Everything is fit on the baseline, so test/event data cannot leak into the
 threshold.
+
+#### One channel: DFA detection and onset refinement (opt-in)
+
+On one channel amplitude EVT reports a run start that lags a slowly growing
+event, and misses events that change the *texture* (scaling) of the signal more
+than its amplitude. `GraphEVTPipeline(evt, onset=DFAOnsetConfig())` adds:
+
+* a causal DFA indicator (AR-whitened rolling DFA in a trailing window, robust
+  z-score against the baseline, bootstrap POT/GPD threshold);
+* a `rule` combining it with the amplitude alarm (`"either"` splits the
+  false-alarm budget with a Šidák correction);
+* `refine_onset`, which searches the onset behind the alarm from the
+  after-minus-before contrast of the DFA statistic and falls back to
+  `τ_r − r + 1` when the contrast is not significant.
+
+```python
+from graph_evt_agent import DFAOnsetConfig, EVTConfig, GraphEVTPipeline
+run = GraphEVTPipeline(EVTConfig(400, top_k=1), onset=DFAOnsetConfig()).run_detailed(series)
+run.detection        # unchanged amplitude EVT
+run.onset            # alarm_time, decision_time, onset_time, accepted, method
+run.onset.detection  # DFADetection: both indicators, thresholds and alarm times
+```
+
+Detection is causal; refinement looks at most `window` samples past the alarm.
+With `onset=None` (default) and on the n-D route outputs are bitwise identical
+to v0.1.0. The benchmark in `docs/benchmarks/dfa_onset.md` shows where DFA helps
+and where a simple energy CUSUM is as good.
 
 ### Graph construction ("where could it spread?")
 
@@ -293,6 +321,7 @@ There are two orchestration layers:
 
 1. **Numerical orchestrator (`PipelinePlanner`)** – deterministic. It plans the
    eligible actions (`inspect_input`, `check_stationarity`, `detect_evt`,
+   `detect_dfa` and `refine_onset` on the 1-D route with an `onset` config,
    `build_baseline_graph`, `rank_source`, `infer_gnn_gat_process`), then
    records what actually ran and a `stop_reason`
    (`no_evt_detected`, `single_channel_cannot_localize`, or `None`). Inspect it
@@ -451,7 +480,13 @@ pass it only to the step that needs it.
 - Rare ≠ pathological; a graph edge ≠ causation; first-to-deviate ≠ physical
   source.
 - POT assumes roughly independent exceedances; check tail fit and consider
-  declustering for strongly autocorrelated data.
+  declustering for strongly autocorrelated data. The rolling DFA indicator is
+  strongly autocorrelated by construction, so its false-alarm rate must be
+  measured (see `docs/benchmarks/dfa_onset.md`), not taken from the ARL₀ formula.
+- At small scales DFA `log F(s)` is close to a detrended variance; benchmark it
+  against a plain energy/variance detector before claiming a texture effect.
+  DFA refinement uses up to `window` samples after the alarm and drifts early
+  on pulses shorter than the window.
 - Choose `top_k`, thresholds, graph method, DFA scales and wavelet periods on
   training data, then freeze them.
 - Ranking weights are uncalibrated; the GNN/GAT needs many independent labelled

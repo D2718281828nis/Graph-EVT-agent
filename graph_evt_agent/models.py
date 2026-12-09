@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from typing import Any
+
 import numpy as np
 
 
@@ -81,3 +82,73 @@ class PipelineResult:
     ranking: SourceRanking | None
     plan: PipelinePlan | None = None
     process: GraphProcessPrediction | None = None
+    onset: "OnsetEstimate | None" = None
+
+
+@dataclass(frozen=True)
+class RollingDFA:
+    """Causal trailing-window DFA of a 1-D series (see :func:`~graph_evt_agent.onset.rolling_dfa`).
+
+    Row ``t`` describes the window ``[t − window + 1, t]``; rows before ``first_valid`` are NaN.
+    ``statistic`` has one column for ``"fluctuation"``/``"alpha"`` and two
+    (``[fluctuation, alpha]``) for ``"both"``.
+    """
+
+    scales: tuple[int, ...]
+    window: int
+    ar_order: int
+    kind: str
+    first_valid: int
+    log_fluctuation: np.ndarray = field(repr=False)
+    alpha: np.ndarray = field(repr=False)
+    statistic: np.ndarray = field(repr=False)
+    innovations: np.ndarray = field(repr=False)
+
+
+@dataclass(frozen=True)
+class DFADetection:
+    """Amplitude EVT and DFA-indicator EVT combined by ``rule``.
+
+    ``*_time`` and ``alarm_time`` are run starts ``τ_r − r + 1`` (the convention of
+    :attr:`EVTDetection.time_index`); ``decision_time`` is ``τ_r``, the sample at which the
+    combined alarm is raised. ``alarm_probabilities`` are the per-detector levels actually used
+    (Šidák-split for ``rule="either"``).
+    """
+
+    rule: str
+    alarm_time: int | None
+    decision_time: int | None
+    amplitude_time: int | None
+    dfa_time: int | None
+    amplitude_threshold: float
+    dfa_threshold: float
+    alarm_probabilities: tuple[float, float]
+    amplitude_indicator: np.ndarray = field(repr=False)
+    dfa_indicator: np.ndarray = field(repr=False)
+    amplitude: EVTDetection = field(repr=False)
+    rolling: RollingDFA = field(repr=False)
+
+    @property
+    def detected(self) -> bool:
+        return self.alarm_time is not None
+
+
+@dataclass(frozen=True)
+class OnsetEstimate:
+    """Onset estimate after an alarm (see :func:`~graph_evt_agent.onset.refine_onset`).
+
+    ``method`` is ``"dfa"`` when the contrast peak passed its baseline threshold,
+    ``"persistence_correction"`` when it fell back to ``τ_r − r + 1``, and ``"no_alarm"``
+    when nothing was detected. ``contrast`` is the standardised curve over ``search_times``.
+    """
+
+    alarm_time: int | None
+    decision_time: int | None
+    onset_time: int | None
+    accepted: bool
+    peak_contrast: float
+    threshold: float
+    method: str
+    search_times: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0, dtype=int))
+    contrast: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
+    detection: DFADetection | None = field(repr=False, default=None)

@@ -7,12 +7,13 @@ text bar. A ``callback(event)`` receives every update as a
 themselves without parsing terminal output.
 """
 
-from dataclasses import dataclass
-from importlib import import_module
 import sys
 import time
 import warnings
-from typing import Any, Callable
+from collections.abc import Callable
+from dataclasses import dataclass
+from importlib import import_module
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -112,8 +113,8 @@ class Progress:
             self._bar.close()
             self._bar = None
 
-    def __enter__(self) -> "Progress":
+    def __enter__(self) -> "Progress":  # noqa: PYI034 - typing.Self needs Python 3.11
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.close()

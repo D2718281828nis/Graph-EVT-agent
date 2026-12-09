@@ -1,7 +1,7 @@
 """Small supervised GNN/GAT source models without a deep-learning dependency."""
 
-from dataclasses import asdict, dataclass
 import json
+from dataclasses import asdict, dataclass
 from os import PathLike
 
 import numpy as np

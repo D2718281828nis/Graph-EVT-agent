@@ -4,14 +4,27 @@ import numpy as np
 import pytest
 
 from graph_evt_agent import (
-    EpisodeLabeler, EvaluationCase, EvaluationOrchestrator, EVTConfig, GraphConfig,
-    GraphEVTPipeline, GraphLearningConfig, LabelingConfig, ProcessModelTrainer, Progress,
-    TemporalGraphConfig, TimeSeriesInput, build_temporal_graph, ranking_metrics,
+    EpisodeLabeler,
+    EvaluationCase,
+    EvaluationOrchestrator,
+    EVTConfig,
+    GraphConfig,
+    GraphEVTPipeline,
+    GraphLearningConfig,
+    LabelingConfig,
+    ProcessModelTrainer,
+    Progress,
+    TemporalGraphConfig,
+    TimeSeriesInput,
+    build_temporal_graph,
+    ranking_metrics,
 )
 from graph_evt_agent.evt import detect, find_events
 from graph_evt_agent.progress import _TextBar
 from graph_evt_agent.synthetic import (
-    make_propagation_episode, make_recording, make_univariate_episode,
+    make_propagation_episode,
+    make_recording,
+    make_univariate_episode,
 )
 from graph_evt_agent.training import split_episodes
 

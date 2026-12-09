@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 
@@ -6,7 +7,7 @@ from graph_evt_agent.agents import MistralAPIError, MistralClient
 
 
 class FakeMistral:
-    instances = []
+    instances: ClassVar[list] = []
 
     def __init__(self, *, api_key, server_url=None):
         self.api_key = api_key
