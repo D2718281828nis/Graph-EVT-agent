@@ -4,7 +4,9 @@ Push any mix of 1-D and n-D series, optionally with ground truth. The
 orchestrator runs the pipeline on each case, follows the planner's route, and
 scores only what the route can support:
 
-* **1-D** – detection only: hit/miss, false or early alarm, detection delay;
+* **1-D** – detection only: hit/miss, false or early alarm, detection delay; with a
+  :class:`~graph_evt_agent.onset.DFAOnsetConfig` in the pipeline also the onset error
+  ``onset_time − event_time``, the alarm delay ``τ_r − event_time`` and per-rule alarm rates;
 * **n-D** – detection plus localization of the true source for the
   transparent ranker and, when the pipeline has a fitted process model, the
   GNN and GAT.
@@ -21,6 +23,7 @@ from .progress import Progress, ProgressCallback
 from .training import METHODS
 
 OUTCOMES = ("hit", "miss", "early_alarm", "false_alarm", "correct_rejection", "unlabelled")
+ONSET_TOLERANCES = (8, 16)
 
 
 @dataclass(frozen=True)
@@ -52,6 +55,12 @@ class CaseEvaluation:
     ranks: dict[str, int] = field(default_factory=dict)
     predicted: dict[str, int] = field(default_factory=dict)
     result: Any = None
+    # Filled only when the pipeline has an ``onset`` config and the route is 1-D.
+    onset_time: int | None = None
+    onset_error: int | None = None
+    alarm_delay: int | None = None
+    onset_method: str | None = None
+    rule_outcomes: dict[str, str] = field(default_factory=dict)
 
     def as_record(self) -> dict[str, Any]:
         record = {
@@ -63,6 +72,11 @@ class CaseEvaluation:
         for method in METHODS:
             record[f"{method}_source"] = self.predicted.get(method)
             record[f"{method}_rank"] = self.ranks.get(method)
+        if self.rule_outcomes:
+            record.update(onset_time=self.onset_time, onset_error=self.onset_error,
+                          alarm_delay=self.alarm_delay, onset_method=self.onset_method)
+            record.update({f"{rule}_outcome": outcome
+                           for rule, outcome in self.rule_outcomes.items()})
         return record
 
 
@@ -92,6 +106,8 @@ class EvaluationReport:
                 "mean_delay": float(np.mean(delays)) if delays else np.nan,
                 "median_delay": float(np.median(delays)) if delays else np.nan,
             }
+            if any(case.rule_outcomes for case in cases):
+                row.update(_onset_summary(cases))
             if route == "n-d":
                 for method in METHODS:
                     ranks = np.array([case.ranks[method] for case in cases
@@ -103,6 +119,35 @@ class EvaluationReport:
                     row[f"{method}_mrr"] = float(np.mean(1 / ranks)) if len(ranks) else np.nan
             output[route] = row
         return output
+
+
+def _onset_summary(cases: list["CaseEvaluation"]) -> dict[str, Any]:
+    """|onset error| statistics and early/false-alarm rates for every rule seen."""
+    errors = np.abs([case.onset_error for case in cases if case.onset_error is not None])
+    delays = [case.alarm_delay for case in cases if case.alarm_delay is not None]
+    row: dict[str, Any] = {
+        "onset_n": len(errors),
+        "mean_abs_onset_error": float(np.mean(errors)) if len(errors) else np.nan,
+        "median_abs_onset_error": float(np.median(errors)) if len(errors) else np.nan,
+        "mean_alarm_delay": float(np.mean(delays)) if delays else np.nan,
+        "median_alarm_delay": float(np.median(delays)) if delays else np.nan,
+    }
+    with_onset = [case for case in cases if case.true_event_time is not None and case.rule_outcomes]
+    for tolerance in ONSET_TOLERANCES:
+        row[f"onset_within_{tolerance}"] = (float(np.mean(
+            [case.onset_error is not None and abs(case.onset_error) <= tolerance
+             for case in with_onset])) if with_onset else np.nan)
+    rules = sorted({rule for case in cases for rule in case.rule_outcomes})
+    for rule in rules:
+        outcomes = [case.rule_outcomes[rule] for case in cases if rule in case.rule_outcomes]
+        events = [o for o in outcomes if o in ("hit", "miss", "early_alarm")]
+        quiet = [o for o in outcomes if o in ("false_alarm", "correct_rejection")]
+        row[f"{rule}_detection_rate"] = (events.count("hit") / len(events)) if events else np.nan
+        row[f"{rule}_early_alarm_rate"] = ((events.count("early_alarm") / len(events))
+                                           if events else np.nan)
+        row[f"{rule}_false_alarm_rate"] = ((quiet.count("false_alarm") / len(quiet))
+                                           if quiet else np.nan)
+    return row
 
 
 def _rank(weights: np.ndarray, source: int) -> int:
@@ -135,17 +180,14 @@ class EvaluationOrchestrator:
         route = result.plan.route
         detection = result.detection
         detected = detection.time_index if detection.detected else None
-        delay = None
-        if not case.has_truth:
-            outcome = "unlabelled"
-        elif case.event_time is None:
-            outcome = "false_alarm" if detected is not None else "correct_rejection"
-        elif detected is None:
-            outcome = "miss"
-        elif detected < case.event_time - self.early_tolerance:
-            outcome = "early_alarm"
-        else:
-            outcome, delay = "hit", int(detected - case.event_time)
+        onset = getattr(result, "onset", None)
+        if onset is not None:  # the user opted into a combined rule: score its alarm
+            detected = onset.alarm_time
+        outcome = self._outcome(case, detected)
+        delay = int(detected - case.event_time) if outcome == "hit" else None
+        onset_fields: dict[str, Any] = {}
+        if onset is not None:
+            onset_fields = self._onset_fields(case, result)
 
         true_source = None
         if case.source is not None:
@@ -164,7 +206,40 @@ class EvaluationOrchestrator:
             if outcome == "hit" and true_source is not None:
                 ranks = {method: _rank(w, true_source) for method, w in weights.items()}
         return CaseEvaluation(case_id, route, result.plan.stop_reason, outcome, detected,
-                              case.event_time, delay, true_source, ranks, predicted, result)
+                              case.event_time, delay, true_source, ranks, predicted, result,
+                              **onset_fields)
+
+    def _outcome(self, case: EvaluationCase, detected: int | None) -> str:
+        if not case.has_truth:
+            return "unlabelled"
+        if case.event_time is None:
+            return "false_alarm" if detected is not None else "correct_rejection"
+        if detected is None:
+            return "miss"
+        if detected < case.event_time - self.early_tolerance:
+            return "early_alarm"
+        return "hit"
+
+    def _onset_fields(self, case: EvaluationCase, result: Any) -> dict[str, Any]:
+        """Onset error, alarm delay and the outcome of the amplitude, DFA and combined rule."""
+        onset = result.onset
+        dfa = onset.detection
+        amplitude = result.detection.time_index if result.detection.detected else None
+        alarms = {"amplitude": amplitude}
+        if dfa is not None:
+            # DFA component as used by the rule (Šidák-split level for "either").
+            alarms["dfa"] = dfa.dfa_time
+            alarms[dfa.rule] = dfa.alarm_time
+        truth = case.event_time if case.has_truth else None
+        return {
+            "onset_time": onset.onset_time,
+            "onset_error": (None if truth is None or onset.onset_time is None
+                            else int(onset.onset_time - truth)),
+            "alarm_delay": (None if truth is None or onset.decision_time is None
+                            else int(onset.decision_time - truth)),
+            "onset_method": onset.method,
+            "rule_outcomes": {rule: self._outcome(case, alarm) for rule, alarm in alarms.items()},
+        }
 
     def evaluate(self, cases: Iterable[EvaluationCase | Any]) -> EvaluationReport:
         """Evaluate every case; raw series without truth are run and described."""

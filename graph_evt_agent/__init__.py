@@ -12,13 +12,24 @@ from .io import load_csv, load_edf, load_timeseries
 from .labeling import EpisodeLabeler, EpisodeLabels, LabelingConfig, LabelledEpisode
 from .learning import GraphEpisode, GraphLearningConfig, GraphProcessModel
 from .models import (
+    DFADetection,
     EVTDetection,
     GraphProcessPrediction,
     GraphResult,
     InputProfile,
+    OnsetEstimate,
     PipelinePlan,
     PipelineResult,
+    RollingDFA,
     SourceRanking,
+)
+from .onset import (
+    DFAOnsetConfig,
+    detect_dfa,
+    dfa_indicator,
+    energy_cusum_onset,
+    refine_onset,
+    rolling_dfa,
 )
 from .pipeline import GraphEVTPipeline
 from .progress import Progress, ProgressEvent
@@ -41,6 +52,8 @@ from .training import (
 __all__ = [
     "TEMPORAL_FEATURE_NAMES",
     "CaseEvaluation",
+    "DFADetection",
+    "DFAOnsetConfig",
     "EVTConfig",
     "EVTDetection",
     "EpisodeLabeler",
@@ -60,23 +73,30 @@ __all__ = [
     "InputProfile",
     "LabelingConfig",
     "LabelledEpisode",
+    "OnsetEstimate",
     "PipelinePlan",
     "PipelineResult",
     "ProcessModelTrainer",
     "Progress",
     "ProgressEvent",
     "RankingMetrics",
+    "RollingDFA",
     "SourceRanking",
     "TemporalGraph",
     "TemporalGraphConfig",
     "TimeSeriesInput",
     "TrainingReport",
     "build_temporal_graph",
+    "detect_dfa",
+    "dfa_indicator",
+    "energy_cusum_onset",
     "load_csv",
     "load_edf",
     "load_timeseries",
     "prune_weighted_graph",
     "ranking_metrics",
+    "refine_onset",
+    "rolling_dfa",
     "univariate_graph_episode",
     "univariate_temporal_graph",
 ]

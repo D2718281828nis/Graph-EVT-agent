@@ -239,6 +239,23 @@ class EVTAgentTeam:
                 "node_ids": run.ranking.node_ids[:limit].tolist(),
                 "probabilities": run.ranking.probabilities[:limit].tolist(),
             }
+        onset = getattr(run, "onset", None)
+        if onset is not None:
+            dfa = onset.detection
+            payload["onset"] = {
+                "rule": dfa.rule if dfa else None,
+                "detected": onset.alarm_time is not None,
+                "alarm_time": onset.alarm_time,
+                "decision_time": onset.decision_time,
+                "amplitude_time": dfa.amplitude_time if dfa else None,
+                "dfa_time": dfa.dfa_time if dfa else None,
+                "dfa_threshold": dfa.dfa_threshold if dfa else None,
+                "onset_time": onset.onset_time,
+                "method": onset.method,
+                "accepted": onset.accepted,
+                "peak_contrast": None if math.isnan(onset.peak_contrast) else onset.peak_contrast,
+                "contrast_threshold": None if math.isnan(onset.threshold) else onset.threshold,
+            }
         if run.process is not None:
             strongest = np.dstack(np.unravel_index(
                 np.argsort(run.process.attention.ravel())[::-1],
@@ -288,8 +305,11 @@ class EVTAgentTeam:
              "localization": localization_review},
             ensure_ascii=False,
         )
+        onset = evidence_payload.get("onset")
+        verdict_format = ('{"event_detected": true|false, "source": "<узел или null>"}' if onset is None else
+                          '{"event_detected": true|false, "source": null, "onset_time": <отсчёт или null>}')
         coordinator = (f"Ты координатор команды. {guard} В последней строке дай вердикт одним JSON-объектом: "
-                       '{"event_detected": true|false, "source": "<узел или null>"}.')
+                       f"{verdict_format}.")
         final_report = self.client.complete(
             coordinator,
             f"Составь краткий итог для пользователя. Численные данные: {evidence}\nОтзывы: {reviews}",
@@ -309,6 +329,8 @@ class EVTAgentTeam:
         ranking = evidence_payload.get("ranking")
         pipeline_verdict = {"event_detected": bool(run.detection.detected),
                             "source": ranking["node_ids"][0] if ranking else None}
+        if onset is not None:                         # 1-D с DFA: вердикт по объединённой тревоге и начало
+            pipeline_verdict.update(event_detected=onset["detected"], onset_time=onset["onset_time"])
         agent_verdict = parse_verdict(final_report)
         disagreement = None if agent_verdict is None else {
             k: agent_verdict.get(k) != pipeline_verdict[k] for k in pipeline_verdict if k in agent_verdict}
