@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "graph-evt-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Multi-agent EVT detection and graph source-localization toolkit"
 readme = "README.md"
 requires-python = ">=3.10"

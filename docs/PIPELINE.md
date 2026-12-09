@@ -19,12 +19,19 @@ labelling, training and evaluation workflow around it is walked through in
    peaks-over-threshold generalized Pareto (POT/GPD) model fitted only to the
    baseline sets the alarm threshold. The detector returns the first
    post-baseline run of `persistence` consecutive exceedances.
-3. **Stop when localization is not identifiable.** If no event was detected,
+3. **One channel with `onset=DFAOnsetConfig(...)` (opt-in).** The 1-D route
+   adds two actions: `detect_dfa` (a causal rolling-DFA indicator with its own
+   POT/GPD threshold, combined with the amplitude alarm by `rule`) and
+   `refine_onset` (the onset behind the alarm, from the after-minus-before
+   contrast of the DFA statistic). `result.detection` stays the plain amplitude
+   detection; `result.onset` holds the combined alarm and the onset estimate.
+   See [DFA on one channel](#dfa-on-one-channel-detection-and-onset-refinement).
+4. **Stop when localization is not identifiable.** If no event was detected,
    or the input has only one channel, the graph and source ranking are `None`.
-4. **Build a frozen baseline graph.** For a detected multichannel event, the
+5. **Build a frozen baseline graph.** For a detected multichannel event, the
    selected graph method uses only samples before `baseline_size`; event data
    therefore cannot create an edge.
-5. **Rank candidate sources.** A fixed, transparent formula combines each
+6. **Rank candidate sources.** A fixed, transparent formula combines each
    channel's post-alarm peak, energy, latency, graph degree, and neighboring
    peak. A softmax turns these scores into heuristic relative weights. They are
    not calibrated causal probabilities.
@@ -122,6 +129,19 @@ extremes cannot occur. After observing detection, it stops with
 `no_evt_detected`, stops localization with `single_channel_cannot_localize`, or
 continues through graph, ranking, and optional learned process inference.
 
+With an `onset` config the 1-D trace is
+
+| | actions |
+| --- | --- |
+| `initial_actions` | `inspect_input`, `check_stationarity`, `detect_evt`, `detect_dfa`, `refine_onset` |
+| `completed_actions`, combined alarm | the same five; `stop_reason = single_channel_cannot_localize` |
+| `completed_actions`, no alarm | `inspect_input`, `check_stationarity`, `detect_evt`, `detect_dfa`; `stop_reason = no_evt_detected` |
+
+`refine_onset` is absent from both lists when `refine=False`. "Detected" on this
+route means the combined alarm of the chosen `rule`, so with `rule="dfa"` or
+`"either"` a texture event can reach `single_channel_cannot_localize` although
+the amplitude detector saw nothing. The n-D route ignores `onset`.
+
 The LLM orchestrator remains the synchronous `EVTAgentTeam.run` method. Its
 specialists are prompt roles through one injected `ChatClient`, not operating
 system processes. They have no tool loop or shared memory and cannot change the
@@ -136,7 +156,10 @@ flowchart TD
     E --> F{Event detected?}
     F -- No --> G[Observe: stop_reason = no_evt_detected]
     F -- Yes --> H{Multichannel?}
-    H -- No --> I[Observe: cannot localize one channel]
+    H -- No --> H1{onset config?}
+    H1 -- No --> I[Observe: cannot localize one channel]
+    H1 -- Yes --> H2[Act: detect_dfa, refine_onset]
+    H2 --> I
     H -- Yes --> J[Build baseline AR/DFA/Kuramoto graph]
     J --> K[Transparent source ranking]
     K --> L{Fitted GraphProcessModel supplied?}
@@ -201,7 +224,7 @@ decision:
 | Pipeline result | Specialist API calls | Coordinator | Total |
 | --- | ---: | ---: | ---: |
 | Detected multichannel event | input + EVT + graph + localization | 1 | 5 |
-| Univariate input | input + EVT | 1 | 3 |
+| Univariate input (with or without `onset`) | input + EVT | 1 | 3 |
 | No detected event | input + EVT | 1 | 3 |
 
 For skipped paths, the orchestrator creates explicit local Russian-language
@@ -232,6 +255,35 @@ pipeline**, not a self-directed multi-agent system. Its benefit is separated,
 readable critique of a reproducible numerical result; its limitation is that
 the critiques are unverified natural language and do not create new numerical
 evidence.
+
+## DFA on one channel: detection and onset refinement
+
+`graph_evt_agent.onset` (opt-in via `GraphEVTPipeline(..., onset=DFAOnsetConfig())`):
+
+1. **Whitening.** AR(`ar_order`) coefficients are fitted on the baseline and
+   frozen; DFA runs on the one-step innovations. Without this a smooth sum of
+   oscillations drives DFA to α ≈ 2 for every window.
+2. **Rolling DFA (causal).** For every `t` the window `[t − w + 1, t]` is
+   integrated into a profile, linearly detrended in non-overlapping boxes of
+   each scale `s`, and `F(s)` is the RMS residual. `S_t` is mean `log F(s)`
+   (`"fluctuation"`), the slope α (`"alpha"`) or both.
+3. **Indicator.** `D_t` is the robust z-score of `S_t` against windows that lie
+   fully in the baseline.
+4. **Threshold.** POT/GPD through `evt.pot_threshold`, the same function as
+   amplitude EVT. By default it is fitted on `n_bootstrap` independent windows
+   resampled from the baseline innovations, because the overlapping baseline
+   windows are too autocorrelated for a 0.999 tail fit. `calibration="baseline"`
+   fits on those windows directly and is kept for comparison.
+5. **Rule.** `amplitude`, `dfa`, `either` (first alarm; each detector runs at
+   `γ^{1/2}`, a Šidák split) or `both` (both alarms within `w` samples).
+6. **Refinement.** Behind the alarm, `C(τ) = S(after block) − S(before block)`
+   is standardised by baseline contrasts; its argmax is accepted only above a
+   POT/GPD threshold, otherwise the run start `τ_r − r + 1` is kept. It uses up
+   to `w − 1` samples after the alarm.
+
+Measured behaviour is in [benchmarks/dfa_onset.md](benchmarks/dfa_onset.md),
+including the cases where a plain energy CUSUM does as well and where DFA
+refinement hurts (short pulses).
 
 ## DFA: implemented and tested
 

@@ -1,8 +1,9 @@
 """Build the tutorial notebooks in notebooks/.
 
-Usage: python scripts/build_notebooks.py [--execute]
+Usage: python scripts/build_notebooks.py [--execute] [--only 05]
 With --execute (needs nbclient and ipykernel) outputs are stored, so the
-notebooks render on GitHub.
+notebooks render on GitHub. --only PREFIX builds just the notebooks whose
+file name starts with PREFIX (the others keep their stored outputs).
 """
 import sys
 from pathlib import Path
@@ -317,7 +318,164 @@ _ = quiet.evaluate(cases[:3])"""),
   and simple baselines. Synthetic scores here demonstrate behavior, not real-world accuracy."""),
 ]
 
+notebooks["05_dfa_evt_1d.ipynb"] = [
+    md("""# 5. One channel: EVT with DFA, and when the event really started
+
+Amplitude EVT on one channel (`evt.detect`) has two blind spots:
+
+* **late onset** – the persistence rule needs `r` exceedances in a row, so the run start
+  τ_r − r + 1 lags the true onset t* when the event grows slowly;
+* **texture changes** – an event that changes the *scaling* of the signal more than its
+  amplitude is missed or caught late.
+
+`DFAOnsetConfig` adds a causal DFA indicator to the 1-D route and refines the onset after an
+alarm. This notebook walks through every step on a **Hurst burst** – a low-magnitude burst of
+fractional Gaussian noise with H = 0.9 on a periodic background – and ends with a small
+benchmark. The full benchmark is in `docs/benchmarks/dfa_onset.md`."""),
+    code(SETUP),
+    code("""from graph_evt_agent import (DFAOnsetConfig, EVTConfig, GraphEVTPipeline, detect_dfa,
+                             energy_cusum_onset, refine_onset)
+from graph_evt_agent.synthetic import make_hurst_burst_episode, make_univariate_episode
+
+episode = make_hurst_burst_episode(baseline_size=400, magnitude=2.0, delta_hurst=0.4,
+                                   background="periodic", seed=SEED)
+x, t_star = episode.values[:, 0], episode.event_time
+fig, ax = plt.subplots(figsize=(11, 3))
+ax.plot(x, lw=0.8)
+ax.axvspan(0, 400, color="0.9", label="baseline (fitted, then frozen)")
+ax.axvline(t_star, color="C3", ls="--", label="true onset t*")
+ax.set(xlabel="sample", title="1-D series: Σ A_k sin(2πt/T_k + φ_k) + ε_t + 2σ Hurst burst (H = 0.9)")
+ax.legend(loc="upper left");"""),
+    md("""## 1. Rolling log F(s) and α
+
+For every t the trailing window [t − w + 1, t] (w = 64) is whitened by an AR(8) model fitted
+on the baseline (without it the sines push DFA to α ≈ 2 everywhere), integrated into a profile
+and linearly detrended in boxes of s = 4, 8, 16. F(s) is the RMS residual; α is the slope of
+log F against log s. Both only use samples ≤ t."""),
+    code("""evt = EVTConfig(400, top_k=1, persistence=3)
+config = DFAOnsetConfig()                      # scales (4, 8, 16), window 64, AR(8), rule "either"
+detection = detect_dfa(x, evt, config)
+rolling = detection.rolling
+
+fig, axes = plt.subplots(2, 1, figsize=(11, 5), sharex=True)
+for i, s in enumerate(rolling.scales):
+    axes[0].plot(rolling.log_fluctuation[:, i], lw=0.9, label=f"log F({s})")
+axes[1].plot(rolling.alpha, color="k", lw=0.9, label="α (DFA slope)")
+axes[1].axhline(0.5, color="0.5", ls=":", label="white noise α = 0.5")
+for ax in axes:
+    ax.axvline(t_star, color="C3", ls="--")
+    ax.axvspan(0, 400, color="0.93")
+    ax.legend(loc="upper left", ncol=4)
+axes[1].set_xlabel("sample (window end)");"""),
+    md("""## 2. The DFA indicator and its GPD threshold
+
+D_t = |S_t − med_B S| / (1.4826 MAD_B S), with S_t = mean log F(s) and the median/MAD taken over
+windows that lie fully inside the baseline. The POT/GPD threshold is fitted on independent
+windows **resampled from the baseline AR innovations** (`calibration="bootstrap"`): the
+overlapping baseline windows are so autocorrelated that a fit on them put the 0.999 threshold
+far too low (≈3 % exceedances on event-free data). With rule `"either"` each detector runs at
+γ^{1/2} (Šidák)."""),
+    code("""fig, axes = plt.subplots(2, 1, figsize=(11, 5), sharex=True)
+axes[0].plot(detection.amplitude_indicator, lw=0.8, label="amplitude indicator |z|")
+axes[0].axhline(detection.amplitude_threshold, color="C1", label="amplitude q_EVT")
+axes[1].plot(detection.dfa_indicator, lw=0.8, color="C2", label="DFA indicator D_t")
+axes[1].axhline(detection.dfa_threshold, color="C1", label="DFA q_EVT (bootstrap POT/GPD)")
+for ax in axes:
+    ax.axvline(t_star, color="C3", ls="--")
+    ax.axvspan(0, 400, color="0.93")
+    ax.legend(loc="upper left")
+print("per-detector γ:", detection.alarm_probabilities)"""),
+    md("## 3. Amplitude alarm, DFA alarm and refined onset against t*"),
+    code("""onset = refine_onset(x, detection, evt, config)
+pd.DataFrame([
+    {"estimate": "true onset t*", "sample": t_star},
+    {"estimate": "amplitude run start τ_r − r + 1", "sample": detection.amplitude_time},
+    {"estimate": "DFA run start", "sample": detection.dfa_time},
+    {"estimate": "combined alarm (rule 'either')", "sample": detection.alarm_time},
+    {"estimate": "alarm decided at τ_r", "sample": detection.decision_time},
+    {"estimate": f"refined onset ({onset.method})", "sample": onset.onset_time},
+]).assign(error=lambda d: d["sample"] - t_star)"""),
+    md("""## 4. The contrast curve C(τ)
+
+C(τ) = S̄[τ, τ+w) − S̄[τ−w, τ): the statistic of the w samples after τ minus that of the w
+samples before, robust-standardised by baseline contrasts. The onset is the argmax over
+τ ∈ [τ_r − L, τ_r − r + 1], accepted only above a POT/GPD threshold; otherwise the persistence
+correction is kept. Refinement looks at most w samples past the alarm."""),
+    code("""fig, ax = plt.subplots(figsize=(11, 3))
+ax.plot(onset.search_times, onset.contrast, color="C4", label="standardised contrast C̃(τ)")
+ax.axhline(onset.threshold, color="C1", label="acceptance threshold")
+ax.axvline(t_star, color="C3", ls="--", label="t*")
+ax.axvline(onset.onset_time, color="C2", label=f"t̂ = {onset.onset_time}")
+ax.axvline(detection.alarm_time, color="k", ls=":", label="run start")
+ax.set(xlabel="τ", title="onset search behind the alarm")
+ax.legend(loc="upper right");"""),
+    md("""## 5. One call through the pipeline
+
+The same thing from `GraphEVTPipeline`: the planner adds `detect_dfa` and `refine_onset` to the
+1-D route; `result.detection` is the unchanged amplitude detection and `result.onset` the new
+estimate. With `onset=None` (the default) the output is identical to v0.1.0."""),
+    code("""result = GraphEVTPipeline(EVTConfig(400, top_k=1, persistence=3),
+                          onset=DFAOnsetConfig()).run_detailed(x)
+print(result.plan.completed_actions, result.plan.stop_reason)
+print(result.detection.detected, result.detection.time_index)
+print(result.onset)"""),
+    md("""## 6. A small benchmark – including where DFA does not help
+
+40 seeds per case (the full grid with 100 seeds per cell and tuned settings is in
+`docs/benchmarks/dfa_onset.md`). Methods: (a) amplitude run start; (b) (a) + DFA refinement;
+(c) (a) + Page CUSUM on AR-innovation energy (a plain variance competitor); (d) DFA alarm alone;
+(e) rule "either" + DFA refinement. Detection counts alarms at or after t*; |error| is over
+detected series."""),
+    code("""cases = {
+    "Hurst burst 2σ, ΔH=0.4, periodic": dict(make=make_hurst_burst_episode, magnitude=2.0,
+                                             delta_hurst=0.4, background="periodic"),
+    "variance burst 2σ, ΔH=0, white": dict(make=make_hurst_burst_episode, magnitude=2.0,
+                                           delta_hurst=0.0, background="white"),
+    "weak burst 0.5σ, ΔH=0, white": dict(make=make_hurst_burst_episode, magnitude=0.5,
+                                         delta_hurst=0.0, background="white"),
+    "short 8σ pulse (25 samples), AR(1)": dict(make=make_univariate_episode),
+}
+rows = []
+for name, spec in cases.items():
+    spec = dict(spec); make = spec.pop("make")
+    estimates = {m: [] for m in "abcde"}
+    for seed in range(40):
+        ep = make(seed=seed, **spec); v, t0 = ep.values[:, 0], ep.event_time
+        amp = detect_dfa(v, evt, DFAOnsetConfig(rule="amplitude"))
+        dfa = detect_dfa(v, evt, DFAOnsetConfig(rule="dfa"))
+        either = detect_dfa(v, evt, DFAOnsetConfig(rule="either"))
+        cusum = (energy_cusum_onset(v, 400, amp.alarm_time, amp.decision_time)
+                 if amp.detected else None)
+        pairs = {"a": (amp.alarm_time, amp.alarm_time),
+                 "b": (amp.alarm_time, refine_onset(v, amp, evt, DFAOnsetConfig()).onset_time),
+                 "c": (amp.alarm_time, cusum), "d": (dfa.alarm_time, dfa.alarm_time),
+                 "e": (either.alarm_time, refine_onset(v, either, evt, DFAOnsetConfig()).onset_time)}
+        for m, (alarm, est) in pairs.items():
+            estimates[m].append(None if alarm is None or alarm < t0 else abs(est - t0))
+    for m, errs in estimates.items():
+        hit = [e for e in errs if e is not None]
+        rows.append({"case": name, "method": m, "detection": len(hit) / len(errs),
+                     "median |error|": np.median(hit) if hit else np.nan,
+                     "within ±16": np.mean([e is not None and e <= 16 for e in errs])})
+pd.DataFrame(rows).pivot(index="method", columns="case",
+                         values=["detection", "median |error|", "within ±16"]).round(2)"""),
+    md("""**Reading the table honestly**
+
+* On the Hurst and variance bursts, the DFA indicator detects far more often than amplitude
+  EVT, and refinement brings the onset much closer to t* than the run start.
+* The **energy CUSUM competitor (c) is as good as DFA refinement (b)** where both have an alarm:
+  at the small scales used here log F(s) behaves like a detrended variance, so most of the gain
+  comes from looking at innovation energy in a window, not from the scaling exponent itself.
+* A 0.5σ burst is missed by everything.
+* On a short, large pulse amplitude EVT is already exact; DFA refinement drifts early because
+  the contrast is flat while the post-window still holds the whole pulse – keep `refine=False`
+  or rule `"amplitude"` for such events."""),
+]
+
+only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""
 for name, cells in notebooks.items():
+    if not name.startswith(only):
+        continue
     nb = nbformat.v4.new_notebook(cells=cells, metadata={
         "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
         "language_info": {"name": "python"}})
