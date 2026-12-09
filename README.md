@@ -39,7 +39,8 @@ flowchart LR
 Подробнее / More: [`docs/OVERVIEW.md`](docs/OVERVIEW.md) (обзор возможностей,
 EN), [`docs/PIPELINE.md`](docs/PIPELINE.md) (конвейер и агенты, EN),
 [`docs/STORY.md`](docs/STORY.md) (история использования, RU),
-[`notebooks/`](notebooks) (исполненные ноутбуки 01–04).
+[`notebooks/`](notebooks) (исполненные ноутбуки 01–05; 05 — EVT с DFA на одном
+канале), [`CHANGELOG.md`](CHANGELOG.md) (изменения по версиям / release notes).
 
 ---
 
@@ -54,6 +55,7 @@ EN), [`docs/PIPELINE.md`](docs/PIPELINE.md) (конвейер и агенты, E
 | Гипотеза графа по фону | `GraphConfig`, `graph.build_graph` | матрица зависимости $D$, рёбра, диагностика |
 | «Где»: прозрачное ранжирование | `localization.rank_sources` | $P(s)$ по узлам и признаки узлов |
 | Одномерный ряд: граф окон | `TemporalGraphConfig`, `build_temporal_graph` | окна как узлы, взвешенные рёбра, контекст начала |
+| Одномерный ряд: EVT с DFA и уточнение начала (с 0.2.0) | `DFAOnsetConfig`, `detect_dfa`, `refine_onset` | тревога по DFA-индикатору, правило объединения с амплитудой, уточнённое начало $\hat t$ |
 | Разметка эпизодов | `EpisodeLabeler` | manual / pseudo / abstained |
 | Обучение GNN и GAT | `ProcessModelTrainer`, `GraphProcessModel` | модели на NumPy, кривые качества, Top-1 / MRR / NLL |
 | Оценка набора случаев | `EvaluationOrchestrator` | hit / miss / early_alarm / false_alarm, ранги источника |
@@ -75,6 +77,98 @@ python -m pip install -e '.[viz,progress]'  # графики и progress bar
 python -m pip install -e '.[llm]'     # клиент Mistral
 python -m pip install -e '.[dev]'     # всё для разработки; затем: pytest
 ```
+
+### Использование пакета вне репозитория
+
+Чтобы вызывать библиотеку из своего проекта, клонировать репозиторий не нужно:
+пакет `graph-evt-agent` ставится в любое окружение Python ≥ 3.10 прямо из GitHub
+как обычная зависимость.
+
+```bash
+# текущая версия ветки main
+python -m pip install "graph-evt-agent @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@main"
+
+# с дополнительными зависимостями (edf, viz, progress, llm, notebooks)
+python -m pip install "graph-evt-agent[edf,viz] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@main"
+
+# воспроизводимо: закрепить коммит релиза 0.2.0
+python -m pip install "graph-evt-agent @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@3f62dff0165e2fbfb8a9d9b9e8921ba610278b16"
+```
+
+Запись зависимости в своём проекте:
+
+```text
+# requirements.txt
+graph-evt-agent[edf] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@3f62dff0165e2fbfb8a9d9b9e8921ba610278b16
+```
+
+```toml
+# pyproject.toml
+[project]
+dependencies = [
+  "graph-evt-agent[edf] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@3f62dff0165e2fbfb8a9d9b9e8921ba610278b16",
+]
+```
+
+```bash
+uv add "graph-evt-agent @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git"           # uv
+poetry add "git+https://github.com/D2718281828nis/Graph-EVT-agent.git#3f62dff0165e2fbfb8a9d9b9e8921ba610278b16"  # Poetry
+```
+
+Без доступа к GitHub (закрытый контур, сервер без сети): соберите колесо на
+машине с копией репозитория и перенесите файл.
+
+```bash
+python -m pip wheel . --no-deps -w dist            # → dist/graph_evt_agent-0.2.0-py3-none-any.whl
+python -m pip install dist/graph_evt_agent-0.2.0-py3-none-any.whl   # на целевой машине
+python -m pip install /путь/к/Graph-EVT-agent      # или прямо из локальной папки
+```
+
+В Jupyter: `%pip install "graph-evt-agent[notebooks] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git"`,
+затем перезапустите ядро. Проверка установки:
+
+```bash
+python -c "import importlib.metadata as m, graph_evt_agent; print(m.version('graph-evt-agent'))"   # 0.2.0
+```
+
+Минимальный скрипт в своём проекте (CSV, EDF, массив `[время, канал]` или `DataFrame`):
+
+```python
+from graph_evt_agent import (DFAOnsetConfig, EVTConfig, GraphConfig, GraphEVTPipeline,
+                             load_timeseries)
+
+data = load_timeseries("recording.csv")          # первые baseline_size строк — чистый фон
+pipeline = GraphEVTPipeline(
+    EVTConfig(baseline_size=400, top_k=3, persistence=3),
+    GraphConfig(method="partial", edge_rule="topk", top_k_edges=2),   # для n-D
+    onset=DFAOnsetConfig(),                                           # действует только на 1-D
+)
+run = pipeline.run_detailed(data)
+
+print(run.plan.route, run.plan.stop_reason)
+if run.detection.detected:
+    print("когда (амплитуда):", run.detection.time_index)
+if run.ranking is not None:
+    print("где:", run.input_profile.channel_names[run.ranking.source])
+if run.onset is not None:
+    print("начало (DFA):", run.onset.onset_time, run.onset.method)
+```
+
+Что важно знать:
+
+* устанавливается только пакет `graph_evt_agent`; `notebooks/`, `scripts/`,
+  `tests/` и `docs/` остаются в репозитории — для них нужен клон;
+* публичный API — имена из `graph_evt_agent.__all__` и модуль
+  `graph_evt_agent.synthetic`; функции с подчёркиванием (`_ar_innovations` и т. п.)
+  внутренние и могут меняться без предупреждения;
+* ядро требует только `numpy` и `scipy`; `pyEDFlib`, `matplotlib`, `tqdm`,
+  `mistralai` нужны лишь для соответствующих дополнений `[edf]`, `[viz]`,
+  `[progress]`, `[llm]`;
+* ключ Mistral передаётся через переменную окружения `MISTRAL_API_KEY` или
+  менеджер секретов, а не в коде;
+* PyPI не принимает пакеты с зависимостями по прямой ссылке (`@ git+…`): если
+  ваш проект публикуется в PyPI, укажите `graph-evt-agent` как дополнительную
+  зависимость или поставляйте колесо вместе с проектом.
 
 ### Быстрый старт: синтетика с известным ответом
 
@@ -224,6 +318,100 @@ print(graph.features.shape, graph.feature_names, graph.density)
 оценка ретроспективная. Для обучения: `univariate_graph_episode(series, event_time, config)`
 или `ProcessModelTrainer(...).train_1d(...)`.
 
+### Одномерный ряд: EVT с DFA (с 0.2.0, по выбору)
+
+У амплитудного EVT на одном канале два слепых пятна:
+
+* **позднее начало** — правило устойчивости требует $r$ превышений подряд, и
+  начало серии $\tau_r-r+1$ отстаёт от $t^{*}$, когда событие нарастает медленно
+  (смещение — в [М1](#1-когда-potgpd-и-правило-устойчивости--when-potgpd-and-persistence));
+* **смена «текстуры»** — событие, которое меняет масштабирование (показатель
+  Хёрста) сильнее, чем амплитуду, пропускается или ловится поздно.
+
+`DFAOnsetConfig` добавляет к маршруту 1-D причинный DFA-индикатор со своим
+порогом POT/GPD, правило объединения с амплитудной тревогой и уточнение начала
+по контрасту DFA-статистики до и после момента $\tau$. Формулы — в
+[М1b](#1b-dfa-на-одном-канале--dfa-on-one-channel).
+
+```python
+from graph_evt_agent import DFAOnsetConfig, EVTConfig, GraphEVTPipeline
+from graph_evt_agent.synthetic import make_hurst_burst_episode
+
+# всплеск 2σ фрактального шума с H = 0,9 на периодическом фоне, t* = 440
+episode = make_hurst_burst_episode(baseline_size=400, magnitude=2.0, delta_hurst=0.4,
+                                   background="periodic", seed=42)
+run = GraphEVTPipeline(EVTConfig(400, top_k=1, persistence=3),
+                       onset=DFAOnsetConfig()).run_detailed(episode.values[:, 0])
+
+print(run.plan.completed_actions)   # (..., 'detect_evt', 'detect_dfa', 'refine_onset')
+print(run.detection.detected)       # False — амплитудный EVT всплеск не увидел
+print(run.onset.alarm_time, run.onset.decision_time)   # 506 508 — тревога DFA
+print(run.onset.onset_time, run.onset.method)          # 443 dfa — начало, t* = 440
+```
+
+`run.detection` — прежний амплитудный результат без изменений; новое лежит в
+`run.onset` (`OnsetEstimate`): `alarm_time` (начало серии объединённой тревоги),
+`decision_time` ($\tau_r$, момент решения), `onset_time` ($\hat t$), `accepted`,
+`method` (`dfa`, `persistence_correction` или `no_alarm`), кривая `contrast` по
+`search_times` и `run.onset.detection` (`DFADetection`: оба индикатора, оба
+порога, `amplitude_time`, `dfa_time`, `alarm_probabilities`). «Обнаружено» на этом
+маршруте означает объединённую тревогу выбранного правила, поэтому событие,
+которое видит только DFA, всё равно приводит к `single_channel_cannot_localize`,
+а не к `no_evt_detected`.
+
+| Параметр `DFAOnsetConfig` | По умолчанию | Смысл |
+|---|---|---|
+| `scales` | `(4, 8, 16)` | длины блоков DFA $s$ внутри окна |
+| `window` | `64` | скользящее окно $w$, не меньше `4 * max(scales)` |
+| `ar_order` | `8` | AR-отбеливание по фону перед DFA; `0` — выкл. |
+| `statistic` | `"fluctuation"` | $S_t$: среднее $\log F(s)$; `"alpha"` — наклон DFA; `"both"` — большее из двух $z$ |
+| `rule` | `"either"` | `"amplitude"`, `"dfa"`, `"either"` (первая из двух тревог, поправка Шидака), `"both"` (обе в пределах $w$ отсчётов) |
+| `tail_quantile`, `alarm_probability`, `persistence` | `0.95`, `0.999`, `3` | POT/GPD и правило устойчивости для $D_t$, как в `EVTConfig` |
+| `lookback` | `128` | насколько далеко назад от тревоги искать начало |
+| `refine` | `True` | уточнять начало после тревоги |
+| `calibration` | `"bootstrap"` | порог по независимым окнам из бутстрепа AR-инноваций фона; `"baseline"` — по перекрывающимся окнам фона (только для сравнения) |
+| `n_bootstrap`, `random_state` | `2000`, `0` | размер и затравка бутстрепа (результат детерминирован) |
+
+Фон должен быть не короче `config.min_baseline()` = `ar_order + 2·window + 20`
+(при `refine=False` — `ar_order + window + 19`); по умолчанию 156 отсчётов, иначе
+`GraphEVTPipeline` выдаёт `ValueError`.
+
+**Какое правило выбрать.** `"either"` — когда событие может проявиться и
+амплитудой, и текстурой; `"dfa"` — когда интересна только смена
+масштабирования; `"both"` — когда важнее мало ложных тревог, чем чувствительность;
+`"amplitude"` + `refine=True` — когда нужен прежний детектор, но более точное
+начало. Для коротких импульсов (короче окна) берите `refine=False` или
+`rule="amplitude"`: контраст плоский, и уточнение уводит начало раньше истинного.
+
+**Функции нижнего уровня** (без конвейера):
+
+```python
+from graph_evt_agent import detect_dfa, refine_onset, rolling_dfa, energy_cusum_onset
+
+evt, config = EVTConfig(400, top_k=1, persistence=3), DFAOnsetConfig(rule="dfa")
+detection = detect_dfa(x, evt, config)          # DFADetection
+onset = refine_onset(x, detection, evt, config) # OnsetEstimate
+rolling = detection.rolling                     # RollingDFA: log F(s), α, S_t, инновации
+cusum_t = energy_cusum_onset(x, 400, detection.alarm_time, detection.decision_time)  # конкурент
+```
+
+С `onset` `EvaluationOrchestrator` дополнительно считает ошибку начала
+(`onset_error`, `onset_within_8`, `onset_within_16`), задержку тревоги и частоты
+обнаружения / ранних / ложных тревог по каждому правилу, а `EVTAgentTeam`
+получает блок `onset` в сводке. Без `onset` (по умолчанию) и на маршруте n-D
+результаты совпадают с 0.1.0. Пошаговый разбор — ноутбук
+[`05_dfa_evt_1d.ipynb`](notebooks/05_dfa_evt_1d.ipynb); полный бенчмарк с
+подбором параметров на отдельных затравках — `python scripts/benchmark_dfa_onset.py`
+(пишет `docs/benchmarks/dfa_onset.md`).
+
+**Ограничения.** Индикатор строится по перекрывающимся окнам, поэтому
+превышения идут кластерами и формула $\mathrm{ARL}_0$ не работает — частоту
+ложных тревог измеряйте на заведомо нормальном участке. На малых масштабах
+$\log F(s)$ близок к дисперсии после удаления тренда, и простой CUSUM по энергии
+инноваций уточняет начало не хуже DFA. Уточнение использует до $w-1$ отсчётов
+после тревоги, т. е. оно не онлайн. Поправка Шидака предполагает независимость
+двух индикаторов, а они видят одни и те же отсчёты.
+
 ### Разметка эпизодов, обучение GNN/GAT, оценка
 
 ```python
@@ -337,6 +525,7 @@ print(report.pipeline_verdict, report.agent_verdict, report.disagreement)
 | Graph hypothesis from the background | `GraphConfig`, `graph.build_graph` | dependence matrix $D$, edges, diagnostics |
 | "Where": transparent ranking | `localization.rank_sources` | $P(s)$ over nodes and node features |
 | Univariate series: graph of windows | `TemporalGraphConfig`, `build_temporal_graph` | windows as nodes, weighted edges, onset context |
+| Univariate series: EVT with DFA and onset refinement (since 0.2.0) | `DFAOnsetConfig`, `detect_dfa`, `refine_onset` | alarm from a DFA indicator, a rule combining it with amplitude, refined onset $\hat t$ |
 | Episode labelling | `EpisodeLabeler` | manual / pseudo / abstained |
 | GNN and GAT training | `ProcessModelTrainer`, `GraphProcessModel` | NumPy models, learning curves, Top-1 / MRR / NLL |
 | Batch evaluation | `EvaluationOrchestrator` | hit / miss / early_alarm / false_alarm, source ranks |
@@ -357,6 +546,91 @@ python -m pip install -e '.[viz,progress]'    # plots and progress bars
 python -m pip install -e '.[llm]'             # Mistral client
 python -m pip install -e '.[dev]'             # everything for development; then: pytest
 ```
+
+### Using the package outside this repository
+
+You do not need a clone to use the library from your own project: install
+`graph-evt-agent` into any Python ≥ 3.10 environment straight from GitHub.
+
+```bash
+# current main
+python -m pip install "graph-evt-agent @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@main"
+# with extras (edf, viz, progress, llm, notebooks)
+python -m pip install "graph-evt-agent[edf,viz] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@main"
+# reproducible: pin the 0.2.0 release commit
+python -m pip install "graph-evt-agent @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@3f62dff0165e2fbfb8a9d9b9e8921ba610278b16"
+```
+
+As a dependency of your project:
+
+```text
+# requirements.txt
+graph-evt-agent[edf] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@3f62dff0165e2fbfb8a9d9b9e8921ba610278b16
+```
+
+```toml
+# pyproject.toml
+[project]
+dependencies = [
+  "graph-evt-agent[edf] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git@3f62dff0165e2fbfb8a9d9b9e8921ba610278b16",
+]
+```
+
+```bash
+uv add "graph-evt-agent @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git"           # uv
+poetry add "git+https://github.com/D2718281828nis/Graph-EVT-agent.git#3f62dff0165e2fbfb8a9d9b9e8921ba610278b16"  # Poetry
+```
+
+Without GitHub access (air-gapped machine, offline server), build a wheel where
+you have a copy of the repository and move the file:
+
+```bash
+python -m pip wheel . --no-deps -w dist            # → dist/graph_evt_agent-0.2.0-py3-none-any.whl
+python -m pip install dist/graph_evt_agent-0.2.0-py3-none-any.whl   # on the target machine
+python -m pip install /path/to/Graph-EVT-agent     # or straight from a local folder
+```
+
+In Jupyter: `%pip install "graph-evt-agent[notebooks] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git"`,
+then restart the kernel. Check the install with
+`python -c "import importlib.metadata as m, graph_evt_agent; print(m.version('graph-evt-agent'))"` (prints `0.2.0`).
+
+A minimal script in your project (CSV, EDF, a `[time, channel]` array or a `DataFrame`):
+
+```python
+from graph_evt_agent import (DFAOnsetConfig, EVTConfig, GraphConfig, GraphEVTPipeline,
+                             load_timeseries)
+
+data = load_timeseries("recording.csv")          # first baseline_size rows: clean background
+pipeline = GraphEVTPipeline(
+    EVTConfig(baseline_size=400, top_k=3, persistence=3),
+    GraphConfig(method="partial", edge_rule="topk", top_k_edges=2),   # used on n-D
+    onset=DFAOnsetConfig(),                                           # used on 1-D only
+)
+run = pipeline.run_detailed(data)
+
+print(run.plan.route, run.plan.stop_reason)
+if run.detection.detected:
+    print("when (amplitude):", run.detection.time_index)
+if run.ranking is not None:
+    print("where:", run.input_profile.channel_names[run.ranking.source])
+if run.onset is not None:
+    print("onset (DFA):", run.onset.onset_time, run.onset.method)
+```
+
+Good to know:
+
+* only the `graph_evt_agent` package is installed; `notebooks/`, `scripts/`,
+  `tests/` and `docs/` stay in the repository and need a clone;
+* the public API is the names in `graph_evt_agent.__all__` plus
+  `graph_evt_agent.synthetic`; underscore-prefixed functions are internal and may
+  change without notice;
+* the core needs only `numpy` and `scipy`; `pyEDFlib`, `matplotlib`, `tqdm` and
+  `mistralai` come with the `[edf]`, `[viz]`, `[progress]` and `[llm]` extras;
+* pass the Mistral key through the `MISTRAL_API_KEY` environment variable or a
+  secrets manager, not in code;
+* PyPI rejects packages with direct-URL dependencies (`@ git+…`): if your own
+  project is published on PyPI, make `graph-evt-agent` an optional dependency or
+  ship the wheel alongside it.
 
 ### Quick start on synthetic data with a known answer
 
@@ -418,6 +692,86 @@ with `edge_method` ∈ `neighborhood`, `dfa`, `wavelet`, `ar`, pruning `prune` �
 `none`, `threshold`, `knn`, `mst`, `disparity`, and optional onset-context
 features `context=("ar", "wavelet", "dfa")`. Context looks
 `max(context_horizons)` samples ahead, so it is retrospective.
+
+### Univariate series: EVT with DFA (since 0.2.0, opt-in)
+
+On one channel amplitude EVT has two blind spots: a **late onset** (the
+persistence rule needs $r$ exceedances in a row, so the run start $\tau_r-r+1$
+lags a slowly growing event, see [M1](#1-когда-potgpd-и-правило-устойчивости--when-potgpd-and-persistence)),
+and **texture changes** (an event that changes the scaling, i.e. the Hurst
+exponent, more than the amplitude is missed or caught late). `DFAOnsetConfig`
+adds to the 1-D route a causal DFA indicator with its own POT/GPD threshold, a
+rule combining it with the amplitude alarm, and onset refinement from the
+before/after contrast of the DFA statistic. Formulas:
+[M1b](#1b-dfa-на-одном-канале--dfa-on-one-channel).
+
+```python
+from graph_evt_agent import DFAOnsetConfig, EVTConfig, GraphEVTPipeline
+from graph_evt_agent.synthetic import make_hurst_burst_episode
+
+# a 2σ burst of fractional noise with H = 0.9 on a periodic background, t* = 440
+episode = make_hurst_burst_episode(baseline_size=400, magnitude=2.0, delta_hurst=0.4,
+                                   background="periodic", seed=42)
+run = GraphEVTPipeline(EVTConfig(400, top_k=1, persistence=3),
+                       onset=DFAOnsetConfig()).run_detailed(episode.values[:, 0])
+
+print(run.plan.completed_actions)   # (..., 'detect_evt', 'detect_dfa', 'refine_onset')
+print(run.detection.detected)       # False: amplitude EVT does not see the burst
+print(run.onset.alarm_time, run.onset.decision_time)   # 506 508: DFA alarm
+print(run.onset.onset_time, run.onset.method)          # 443 dfa: onset, t* = 440
+```
+
+`run.detection` is the unchanged amplitude result; the new output is
+`run.onset` (`OnsetEstimate`): `alarm_time` (run start of the combined alarm),
+`decision_time` ($\tau_r$), `onset_time` ($\hat t$), `accepted`, `method`
+(`dfa`, `persistence_correction` or `no_alarm`), the `contrast` curve over
+`search_times`, and `run.onset.detection` (`DFADetection`: both indicators, both
+thresholds, `amplitude_time`, `dfa_time`, `alarm_probabilities`). "Detected" on
+this route means the combined alarm of the chosen rule, so an event seen only by
+DFA still ends in `single_channel_cannot_localize`, not `no_evt_detected`.
+
+| `DFAOnsetConfig` field | Default | Meaning |
+|---|---|---|
+| `scales` | `(4, 8, 16)` | DFA box lengths $s$ inside the window |
+| `window` | `64` | trailing window $w$, at least `4 * max(scales)` |
+| `ar_order` | `8` | baseline AR whitening before DFA; `0` turns it off |
+| `statistic` | `"fluctuation"` | $S_t$: mean $\log F(s)$; `"alpha"`: DFA slope; `"both"`: larger of the two $z$ |
+| `rule` | `"either"` | `"amplitude"`, `"dfa"`, `"either"` (first of the two alarms, Šidák split), `"both"` (both within $w$ samples) |
+| `tail_quantile`, `alarm_probability`, `persistence` | `0.95`, `0.999`, `3` | POT/GPD and persistence for $D_t$, as in `EVTConfig` |
+| `lookback` | `128` | how far back from the alarm the onset is searched |
+| `refine` | `True` | refine the onset after an alarm |
+| `calibration` | `"bootstrap"` | threshold from independent windows bootstrapped from baseline AR innovations; `"baseline"`: from the overlapping baseline windows (comparison only) |
+| `n_bootstrap`, `random_state` | `2000`, `0` | bootstrap size and seed (deterministic) |
+
+The baseline must be at least `config.min_baseline()` = `ar_order + 2·window + 20`
+samples (`ar_order + window + 19` with `refine=False`), i.e. 156 by default;
+otherwise `GraphEVTPipeline` raises `ValueError`.
+
+**Choosing a rule.** `"either"` when an event may show in amplitude or in
+texture; `"dfa"` when only a change of scaling matters; `"both"` when few false
+alarms matter more than sensitivity; `"amplitude"` with `refine=True` to keep the
+old detector but get a closer onset. For pulses shorter than the window use
+`refine=False` or `rule="amplitude"`: the contrast is flat and refinement drifts
+early.
+
+The building blocks work without the pipeline: `detect_dfa(x, evt, config)` →
+`DFADetection`, `refine_onset(x, detection, evt, config)` → `OnsetEstimate`,
+`rolling_dfa(x, baseline_size, config)` → `RollingDFA`, and the competitor
+`energy_cusum_onset(x, baseline_size, alarm_time, decision_time)`. With `onset`,
+`EvaluationOrchestrator` also reports the onset error (`onset_within_8`,
+`onset_within_16`), alarm delay and per-rule detection / early / false-alarm
+rates, and `EVTAgentTeam` gets an `onset` block in its evidence. Without `onset`
+(the default) and on the n-D route the outputs are the same as in 0.1.0.
+Walk-through: [`05_dfa_evt_1d.ipynb`](notebooks/05_dfa_evt_1d.ipynb); the full
+benchmark with parameters tuned on separate seeds is
+`python scripts/benchmark_dfa_onset.py` (writes `docs/benchmarks/dfa_onset.md`).
+
+**Limits.** The indicator uses overlapping windows, so exceedances cluster and
+the $\mathrm{ARL}_0$ formula does not hold: measure false alarms on a known-normal
+stretch. At small scales $\log F(s)$ is close to a detrended variance, and a plain
+energy CUSUM refines the onset as well as DFA does. Refinement uses up to $w-1$
+samples after the alarm, so it is not online. The Šidák split assumes independent
+indicators, but both see the same samples.
 
 ### Labelling, GNN/GAT training, evaluation
 
@@ -564,6 +918,108 @@ stretch as well.
 длинное отклонение — один эпизод. / After an onset the detector waits $\rho$
 samples and for $I_t$ to fall below the frozen threshold, so one long excursion
 is one episode.
+
+### 1b. DFA на одном канале / DFA on one channel
+
+`onset.rolling_dfa`, `onset.detect_dfa`, `onset.refine_onset` (по выбору /
+opt-in: `GraphEVTPipeline(..., onset=DFAOnsetConfig())`). Все коэффициенты,
+медианы и пороги оцениваются на фоне $t<T_b$ и замораживаются. / Every
+coefficient, median and threshold is fitted on the background $t<T_b$ and frozen.
+
+**Отбеливание / Whitening.** Коэффициенты AR($p$) $\varphi$ подгоняются по фону,
+далее работают одношаговые инновации ($e_t=x_t$ при $p=0$):
+
+```math
+e_t=x_t-\varphi_0-\sum_{i=1}^{p}\varphi_i\,x_{t-i},\qquad t\ge p .
+```
+
+Без отбеливания гладкая сумма синусоид даёт $\alpha\approx2$ в каждом окне. /
+Without it a smooth sum of sines drives DFA to $\alpha\approx2$ in every window.
+
+**Скользящий DFA-1 (причинный) / Rolling DFA-1 (causal).** Для окна
+$W_t=[t-w+1,\,t]$, $t\ge p+w-1$: профиль, остаток линейного тренда в $\lfloor w/s\rfloor$
+непересекающихся блоках длины $s$, наклон и статистика:
+
+```math
+Y_k=\sum_{i=t-w+1}^{k}\big(e_i-\bar e_{W_t}\big),\qquad
+F_t(s)=\Big(\frac{1}{s\lfloor w/s\rfloor}\sum_{b=1}^{\lfloor w/s\rfloor}\sum_{k\in b}\big(Y_k-\hat Y^{(b)}_k\big)^2\Big)^{1/2},
+```
+
+```math
+\alpha_t=\frac{\sum_{s}(\ell_s-\bar\ell)\log F_t(s)}{\sum_{s}(\ell_s-\bar\ell)^2},\ \ \ell_s=\log s,\qquad
+S_t=\frac{1}{\lvert\mathcal S\rvert}\sum_{s\in\mathcal S}\log F_t(s)\ \ (\texttt{"fluctuation"}) .
+```
+
+$S_t$ зависит только от $x_{\le t}$. / $S_t$ uses samples $\le t$ only.
+
+**Индикатор / Indicator** по окнам, целиком лежащим в фоне, $B=\{t:\ p+w-1\le t<T_b\}$:
+
+```math
+D_t=\frac{\lvert S_t-\operatorname{med}_B S\rvert}{1{,}4826\,\mathrm{MAD}_B S}
+\qquad(\texttt{"both"}:\ D_t=\max(D^{F}_t,D^{\alpha}_t)).
+```
+
+**Порог / Threshold.** $q_D$ — та же формула POT/GPD, что в § 1
+(`evt.pot_threshold`), но подогнанная по $D$ для $N_{\mathrm{bs}}$ независимых
+окон, собранных бутстрепом из инноваций фона. Перекрывающиеся окна фона сильно
+автокоррелированы (в фоне 400 отсчётов лишь $\approx 400/w$ независимых окон), и
+подгонка по ним занижает порог. / The same POT/GPD formula, fitted on $D$ of
+$N_{\mathrm{bs}}$ independent windows bootstrapped from the baseline innovations;
+the overlapping baseline windows are too autocorrelated for a 0.999 tail fit. DFA
+alarm: first post-baseline run of $r$ values $D_t>q_D$.
+
+**Правила / Rules**, $a$ и $d$ — начала серий амплитуды и DFA, решения в
+$a+r_a-1$ и $d+r_d-1$:
+
+```math
+\texttt{either}:\ \tau=\min\big(a+r_a-1,\ d+r_d-1\big),\ \ \gamma_{\mathrm{each}}=\gamma^{1/2};\qquad
+\texttt{both}:\ \lvert (a+r_a-1)-(d+r_d-1)\rvert\le w .
+```
+
+При независимых индикаторах `either` сохраняет вероятность «ни одного
+превышения» равной $\gamma$ (поправка Шидака); индикаторы видят одни и те же
+отсчёты, поэтому это приближение. / With independent indicators `either` keeps
+the per-sample probability of no exceedance at $\gamma$; it is an approximation
+because both see the same samples.
+
+**Уточнение начала / Onset refinement.** Контраст статистики $w$ отсчётов после
+$\tau$ и $w$ отсчётов до $\tau$, стандартизованный по контрастам фона:
+
+```math
+C(\tau)=S_{\tau+w-1}-S_{\tau-1},\qquad
+\tilde C(\tau)=\frac{\lvert C(\tau)-\operatorname{med}_B C\rvert}{1{,}4826\,\mathrm{MAD}_B C},
+```
+
+```math
+\hat t=\begin{cases}
+\arg\max_{\tau\in\mathcal T}\tilde C(\tau), & \max_{\mathcal T}\tilde C>q_C,\\
+\tau_r-r+1, & \text{иначе / otherwise},
+\end{cases}\qquad
+\mathcal T=\big[\max(T_b,\tau_r-L),\ \min(\tau_r-r+1,\ T-w)\big],
+```
+
+$q_C$ — порог POT/GPD по парам независимых бутстреп-окон, $L$ — `lookback`.
+Уточнение использует до $w-1$ отсчётов после $\tau_r$. / $q_C$ is POT/GPD on
+pairs of independent bootstrap windows; refinement uses up to $w-1$ samples after
+$\tau_r$.
+
+**Минимальный фон / Minimum background:** $T_b\ge p+2w+20$ (с уточнением /
+with refinement) или $p+w+19$ (без / without).
+
+**Конкурент / Competitor** (`energy_cusum_onset`): CUSUM Пейджа по энергии
+инноваций, начало — отсчёт после последнего обнуления $G_t$ / Page's CUSUM on
+innovation energy, onset after the last reset:
+
+```math
+y_t=\frac{e_t^2}{\hat\sigma^2_B}-(1+k),\qquad G_t=\max(0,\ G_{t-1}+y_t) .
+```
+
+**RU.** На малых масштабах $\log F(s)$ близок к логарифму дисперсии после
+удаления тренда, поэтому DFA-индикатор во многом реагирует на энергию; сравнение с
+этим конкурентом показывает, что добавляет именно показатель масштабирования.
+**EN.** At small scales $\log F(s)$ is close to a log detrended variance, so the
+DFA indicator largely tracks energy; the competitor shows what the scaling
+exponent itself adds.
 
 ### 2. Можно ли ответить «где»? / Is "where" answerable?
 
@@ -846,7 +1302,18 @@ and the remaining mismatches are flagged.
 | Независимый шум, `surrogate_test` / independent noise | не больше 2 ложных рёбер из 10 пар |
 | Обратная совместимость построителей / builder backward compatibility | 72 из 72 сравнений побитово равны |
 | $p=1$, контекст `ar` / onset context | окно начала: 100 % с контекстом, ≈ 25 % без него |
+| $p=1$, DFA: всплеск Хёрста 2σ, $\Delta H=0{,}4$, периодический фон, 40 затравок / Hurst burst | обнаружение: амплитуда 40 %, `either` 95 %; $\lvert\hat t-t^{*}\rvert\le16$: 10 % у начала серии, 70 % у `either` + уточнение (медиана 52,5 → 8,5 отсчёта) |
+| $p=1$, DFA: всплеск дисперсии 2σ, $\Delta H=0$, белый шум, 40 затравок / variance burst | обнаружение 42 % → 100 % (`either`); в пределах ±16: 3 % → 95 %; там, где есть амплитудная тревога, CUSUM по энергии не хуже DFA-уточнения (медиана 2 против 3) |
+| $p=1$, DFA: слабый всплеск 0,5σ / weak burst | не находит ни один метод (DFA — 15 % затравок, ошибка ≈ 100 отсчётов) |
+| $p=1$, DFA: короткий импульс 8σ, 25 отсчётов, AR(1) / short pulse | амплитуда точна (медиана 0); DFA-уточнение уводит начало раньше (медиана 11) — `refine=False` |
+| $p=1$, DFA без события: 100 рядов белого шума × 1000 отсчётов, $\gamma=0{,}999$ / event-free | доля превышений $D_t$: 0,25 % с `calibration="bootstrap"`, 3,1 % с `"baseline"` (номинал 0,1 %); ряды с ложной тревогой DFA: 8 из 100 против 48 из 100 |
+| Обратная совместимость 0.2.0: `onset=None` и маршрут n-D / 0.2.0 backward compatibility | 134 сохранённых массива v0.1.0 сравниваются побитово (`tests/test_onset.py`); побитовое равенство зависит от сборки numpy/scipy |
 | Три реальные системы (стерео-ЭЭГ, C-MAPSS, S&P 500), расчёт в `dissertation-calculations` / three real systems | графы хорошо восстанавливают физические группы (фазовая синхронность — 77 % рёбер внутри электродного ствола при 7,7 % у случайного графа), но ценность графа для ГНС по правилу (а)–(в) не подтверждена ни в одной из 34 проверок |
+
+Строки DFA посчитаны кодом раздела 6 ноутбука 05 (затравки 0–39,
+`EVTConfig(400, top_k=1, persistence=3)`, `DFAOnsetConfig()` по умолчанию; детекция —
+тревога не раньше $t^{*}$). / The DFA rows come from section 6 of notebook 05
+(seeds 0–39, default settings; detection means an alarm at or after $t^{*}$).
 
 **RU.** Практический вывод: граф полезен как проверяемая модель структуры,
 для локализации и интерпретации; заявлять, что он повышает точность ГНС, можно
