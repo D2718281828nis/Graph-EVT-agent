@@ -17,8 +17,9 @@ its teacher by itself. Use them to bootstrap or pre-train, and always measure
 quality against manual labels (see :mod:`graph_evt_agent.evaluation`).
 """
 
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 

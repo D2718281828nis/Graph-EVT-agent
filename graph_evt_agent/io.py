@@ -10,7 +10,6 @@ import numpy as np
 
 from .input import TimeSeriesInput
 
-
 _TIME_NAMES = {"time", "timestamp", "datetime", "date_time"}
 
 

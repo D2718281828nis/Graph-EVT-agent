@@ -1,5 +1,5 @@
-from typing import Any, Protocol
 from os import PathLike
+from typing import Any, Protocol
 
 from .config import EVTConfig, GraphConfig, InputConfig
 from .evt import detect

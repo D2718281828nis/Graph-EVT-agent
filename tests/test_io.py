@@ -1,7 +1,13 @@
 import numpy as np
 import pytest
 
-from graph_evt_agent import EVTConfig, GraphEVTPipeline, InputInspector, load_csv, load_timeseries
+from graph_evt_agent import (
+    EVTConfig,
+    GraphEVTPipeline,
+    InputInspector,
+    load_csv,
+    load_timeseries,
+)
 
 
 def test_csv_loader_reads_wide_numeric_channels(tmp_path):

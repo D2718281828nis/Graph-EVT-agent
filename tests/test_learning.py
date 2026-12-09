@@ -1,11 +1,16 @@
 import numpy as np
-
 import pytest
 
 from graph_evt_agent import (
-    GraphEpisode, GraphLearningConfig, GraphProcessModel, ProcessModelTrainer,
-    TemporalGraphConfig, build_temporal_graph, prune_weighted_graph,
-    univariate_graph_episode, univariate_temporal_graph,
+    GraphEpisode,
+    GraphLearningConfig,
+    GraphProcessModel,
+    ProcessModelTrainer,
+    TemporalGraphConfig,
+    build_temporal_graph,
+    prune_weighted_graph,
+    univariate_graph_episode,
+    univariate_temporal_graph,
 )
 
 

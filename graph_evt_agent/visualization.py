@@ -8,8 +8,9 @@ Colors keep a fixed meaning: heuristic = aqua, GNN = blue, GAT = orange,
 validation curves dashed.
 """
 
+from collections.abc import Sequence
 from importlib import import_module
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 

@@ -6,9 +6,9 @@ episodes. The resulting :class:`TrainingReport` feeds the plots in
 :mod:`graph_evt_agent.visualization`.
 """
 
-from dataclasses import dataclass, field
-from typing import Mapping, Sequence
 import warnings
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -71,7 +71,7 @@ def split_episodes(episodes: Sequence[GraphEpisode], groups: Sequence[str] | Non
                       stacklevel=2)
         labels, unique, unit = [str(i) for i in range(count)], [str(i) for i in range(count)], "episode"
     rng = np.random.default_rng(random_state)
-    held = int(round(validation_fraction * len(unique)))
+    held = int(round(validation_fraction * len(unique)))  # noqa: RUF046 - numpy scalars may round to float
     if validation_fraction > 0:
         held = min(max(held, 1), len(unique) - 1)
     validation_groups = set(rng.permutation(unique)[:held].tolist())
@@ -200,7 +200,7 @@ class ProcessModelTrainer:
         if isinstance(recordings, Mapping):
             keys = list(recordings)
             if not isinstance(event_times, Mapping):
-                raise ValueError("event_times must be a mapping when recordings is a mapping")
+                raise ValueError("event_times must be a mapping when recordings is a mapping")  # noqa: TRY004 - public API raises ValueError
             missing = [key for key in keys if key not in event_times]
             if missing:
                 raise ValueError(f"event_times is missing recording {missing[0]!r}")
@@ -208,7 +208,7 @@ class ProcessModelTrainer:
             groups = [str(key) for key in keys]
         else:
             if isinstance(event_times, Mapping):
-                raise ValueError("event_times must be a sequence when recordings is a sequence")
+                raise ValueError("event_times must be a sequence when recordings is a sequence")  # noqa: TRY004 - public API raises ValueError
             values, times = list(recordings), list(event_times)
             if len(values) != len(times):
                 raise ValueError("event_times must align with recordings")

@@ -3,16 +3,19 @@
 Run once on the v0.1.0 code (commit fa7891e) with ``python tests/fixtures/make_reference_v010.py``.
 The stored arrays are compared bitwise with ``onset=None`` runs of later versions.
 """
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from graph_evt_agent import EVTConfig, GraphConfig, GraphEVTPipeline  # noqa: E402
-from graph_evt_agent.synthetic import make_propagation_episode, make_univariate_episode  # noqa: E402
+from graph_evt_agent import EVTConfig, GraphConfig, GraphEVTPipeline
+from graph_evt_agent.synthetic import (
+    make_propagation_episode,
+    make_univariate_episode,
+)
 
 
 def reference_cases():

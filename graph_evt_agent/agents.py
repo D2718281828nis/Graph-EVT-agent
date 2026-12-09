@@ -4,13 +4,13 @@ Numerical results are produced by :class:`GraphEVTPipeline`; the LLM never
 silently changes thresholds, edges, or rankings.
 """
 
-from dataclasses import asdict, dataclass, field
-from importlib import import_module
 import json
 import math
 import os
 import re
 import time
+from dataclasses import asdict, dataclass, field
+from importlib import import_module
 from typing import Any, Protocol
 
 import numpy as np
@@ -78,7 +78,7 @@ class MistralClient:
                     messages=messages,
                 )
                 break
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - SDK errors are mapped to safe messages below
                 status = self._status_code(error)
                 if status in (401, 403):
                     raise MistralAPIError(
@@ -150,7 +150,7 @@ def verify_numbers(text: str, evidence: Any, rel_tol: float = 1e-9, skip_small_i
     return bad
 
 
-_VERDICT = re.compile(r"\{[^{}]*\"event_detected\"[^{}]*\}", re.S)
+_VERDICT = re.compile(r"\{[^{}]*\"event_detected\"[^{}]*\}", re.DOTALL)
 
 
 def parse_verdict(text: str) -> dict[str, Any] | None:

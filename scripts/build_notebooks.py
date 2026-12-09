@@ -4,8 +4,8 @@ Usage: python scripts/build_notebooks.py [--execute]
 With --execute (needs nbclient and ipykernel) outputs are stored, so the
 notebooks render on GitHub.
 """
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import nbformat
 from nbclient import NotebookClient

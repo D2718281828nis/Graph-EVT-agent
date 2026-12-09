@@ -1,7 +1,7 @@
 """Input inspection and normalization for one- and multi-channel series."""
 
-from dataclasses import dataclass
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np

@@ -1,9 +1,10 @@
 """Проверка чисел текста агентов (eq:fidelity) и вердикт рядом с результатом конвейера (eq:disagree)."""
 import json
 
+from test_pipeline import sample_data
+
 from graph_evt_agent import EVTConfig, GraphEVTPipeline
 from graph_evt_agent.agents import EVTAgentTeam, parse_verdict, verify_numbers
-from test_pipeline import sample_data
 
 
 def test_verify_numbers_accepts_rounding_and_percent_and_flags_the_rest():
