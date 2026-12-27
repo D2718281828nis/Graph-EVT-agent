@@ -6,6 +6,11 @@ optional LLM review team. The optional supervised GNN/GAT stage is described in
 labelling, training and evaluation workflow around it is walked through in
 [STORY.md](STORY.md).
 
+> **Since 0.3.0** the pipeline below is one preset of a general procedure. Every method in this note (AR
+> innovations, DFA, wavelet–Kuramoto, POT/GPD, ranking, GNN/GAT) is also a registered **tool of the agent**. The
+> procedure, the math of each of its ten steps and the graph approach to "when" and "where" are in
+> [PROCEDURE.md](PROCEDURE.md). See [Tools and the procedure agent](#tools-and-the-procedure-agent-030) below.
+
 ## End-to-end data flow
 
 `GraphEVTPipeline.run_detailed` runs these stages in order:
@@ -325,6 +330,43 @@ rejects its pairing with noise, and is reproducible for a fixed random seed.
 This is evidence of implementation behavior, not evidence of physical coupling
 or directionality. Common drivers, edge effects, period choice, and multiple
 testing can still produce misleading edges.
+
+## Tools and the procedure agent (0.3.0)
+
+`graph_evt_agent.tools.default_registry()` holds about 55 tools, grouped by the procedure step they serve:
+`signal.*`, `indicator.*`, `background.*`, `scale.*`, `smooth.*`, `aggregate.*`, `threshold.*`, `events.*`,
+`calibration.*`, `where.*`, `graph.*`, `model.*` and `data.*`.
+
+Each tool has:
+- a name, a step and a one-line summary;
+- the data it takes and gives;
+- a schema of its parameters: kind, default, range or choices.
+
+`ToolRegistry.call` validates the parameters, runs the function and appends a `ToolCall` to the trace: the tool,
+its parameters, a digest of its output and the time it took.
+
+```
+ProcedureSpec (steps: tool, out, inputs, params, why) ──hash──► ProcedureAgent.run(data)
+      ▲                                                             │  for each step: resolve inputs from the
+      │ SpecAdvisor (LLM): tool schema + background only            │  workspace, registry.call(tool, params)
+      │ → JSON spec, validated against the registry                 ▼
+                                                     ProcedureResult: outputs, workspace, trace, spec hash
+                                                                    │  evidence()
+                                                                    ▼
+                                                     EVTAgentTeam reviewers, verify_numbers
+```
+
+The agent's guarantees:
+- **The spec is frozen.** The agent copies and hashes it at construction. A changed spec, or a hash that differs
+  from `expected_hash`, is refused.
+- **No number from the LLM.** `SpecAdvisor` only proposes a spec; the agent rejects unknown tools and out-of-range
+  parameters, and every number comes from a tool.
+- **A full trace.** Every call is recorded, so a result can be re-run and checked step by step.
+- **The old route still works.** `ProcedureSpec.legacy_v02(evt, graph, onset)` wraps `GraphEVTPipeline` as a single
+  step, with the same numbers.
+
+The worked examples (`examples/engine_cmapss`, `examples/market_sp500`, `examples/brain_siena`) are specs from
+`graph_evt_agent.presets`. Each is run by `graph_evt_agent.worked_examples` and checked against `expected.json`.
 
 ## Learned GNN and GAT process model
 

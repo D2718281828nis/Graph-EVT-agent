@@ -1,7 +1,14 @@
 # Graph EVT Agent: capabilities and user guide
 
-This guide summarizes what the `graph-evt-agent` package (v0.1.0) can do and
-how to use each part. It complements the Russian [README](../README.md) and the
+This guide summarizes what the `graph-evt-agent` package (0.1.0–0.3.0) can do and
+how to use each part.
+
+> **New in 0.3.0:** every method is a **tool of the agent** (wavelet band energy, rhythm peak, DFA, Kuramoto
+> synchrony, Mahalanobis with Ledoit–Wolf, the common mode, artifact masks, robust z and the recent past, GEV and POT
+> thresholds, run rules, rescue paths, declustering, calibration, and the "where" measures: latency, footprint,
+> residual z, agreement, cascade). A `ProcedureAgent` runs a frozen, hashed ten-step plan with a full trace. Three
+> worked examples (brain, engine, market) reproduce published numbers. See [PROCEDURE.md](PROCEDURE.md),
+> [`examples/`](../examples) and notebooks 06–09. It complements the Russian [README](../README.md) and the
 detailed design notes in [PIPELINE.md](PIPELINE.md).
 
 ## In one paragraph

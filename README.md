@@ -7,14 +7,21 @@ Python-библиотека, которая отвечает на два воп�
 экстремальных значений, POT/GPD) и **«где?»** (распределение вероятности
 узла-источника на графе зависимостей, построенном только по фону). Агенты LLM
 (Mistral или любой свой клиент) рецензируют результат и пишут отчёт, но **не
-меняют чисел**.
+меняют чисел**. С версии 0.3.0 каждый математический метод — вейвлеты, DFA,
+синхронность Курамото, пороги POT и GEV, правила событий, меры «где» — это
+**инструмент агента**, а расчёт идёт по одной процедуре из десяти шагов,
+замороженной до чтения данных. Три рабочих примера (мозг, двигатель, рынок)
+воспроизводят опубликованные числа.
 
 A Python library that answers two questions about an extreme event in a
 multichannel time series: **"when?"** (onset time from extreme value theory,
 POT/GPD) and **"where?"** (a probability distribution over source nodes on a
 dependence graph learned from the background only). LLM agents (Mistral or any
 client of your own) review the result and write a report, but **never change the
-numbers**.
+numbers**. Since 0.3.0 every mathematical method (wavelets, DFA, Kuramoto synchrony, POT and GEV
+thresholds, event rules, "where" measures) is a **tool of the agent**, and a run follows one
+ten-step procedure that is frozen before the data is read. Three worked examples (brain, engine,
+market) reproduce published numbers.
 
 > Редкое наблюдение не обязательно патология, ребро графа не доказывает
 > причинную связь, а первый измеривший отклонение датчик может не быть
@@ -25,22 +32,31 @@ numbers**.
 
 ```mermaid
 flowchart LR
-  IN["CSV / EDF / array<br/>[time, channel]"] --> H0["InputInspector<br/>1-D or n-D"]
-  H0 --> H1["«когда / when»<br/>robust z → Top-k → POT/GPD → r in a row"]
-  H1 -->|"no event"| S1["stop: no_evt_detected"]
-  H1 -->|"p = 1"| S2["stop: single_channel_cannot_localize<br/>(or temporal graph of windows)"]
-  H1 -->|"p > 1"| H2["graph hypothesis<br/>from baseline only"]
-  H2 --> H3["«где / where»<br/>transparent ranking P(s)"]
-  H3 --> GNN["optional GNN / GAT"]
-  H3 --> AG["LLM reviewers<br/>number check"]
-  GNN --> AG
+  SPEC["0 · spec frozen, hashed<br/>input.inspect"] --> S1["1 · indicators<br/>wavelet · DFA · rhythm ·<br/>Kuramoto R(t) · Mahalanobis · common mode"]
+  S1 --> S2["2 · clean background<br/>artifact mask"]
+  S2 --> S3["3 · scale<br/>robust z · recent past"]
+  S3 --> S4["4 · smooth + aggregate<br/>over the graph's nodes"]
+  S4 --> S5["5 · EVT threshold<br/>GEV blocks · POT · Šidák"]
+  S5 --> S6["6 · event rule<br/>r in a row · rescue · decluster"]
+  S6 --> WHEN(["«когда / when»"])
+  S6 --> S7["7 · calibration<br/>observed vs nominal γ"]
+  WHEN --> S8["8 · where per unit<br/>latency · footprint · residual z"]
+  S8 --> S9["9 · where on the graph<br/>cascade · rank_sources · GNN vs empty graph"]
+  S9 --> WHERE(["«где / where»"])
+  WHERE --> S10["10 · report: trace + evidence<br/>LLM reviewers check numbers"]
 ```
 
-Подробнее / More: [`docs/OVERVIEW.md`](docs/OVERVIEW.md) (обзор возможностей,
-EN), [`docs/PIPELINE.md`](docs/PIPELINE.md) (конвейер и агенты, EN),
+`GraphEVTPipeline` (0.1–0.2) is one preset of this procedure (`ProcedureSpec.legacy_v02`) and keeps working unchanged.
+
+Подробнее / More: [`docs/PROCEDURE.md`](docs/PROCEDURE.md) (процедура, математика
+каждого шага, «когда и где» на графе, EN), [`examples/`](examples) (три рабочих
+примера с ожидаемыми числами / three worked examples with expected numbers),
+[`docs/OVERVIEW.md`](docs/OVERVIEW.md) (обзор возможностей, EN),
+[`docs/PIPELINE.md`](docs/PIPELINE.md) (конвейер, инструменты и агенты, EN),
 [`docs/STORY.md`](docs/STORY.md) (история использования, RU),
-[`notebooks/`](notebooks) (исполненные ноутбуки 01–05; 05 — EVT с DFA на одном
-канале), [`CHANGELOG.md`](CHANGELOG.md) (изменения по версиям / release notes).
+[`notebooks/`](notebooks) (исполненные ноутбуки 01–09: 06 — инструменты и процедура,
+07–09 — двигатель, рынок, мозг), [`CHANGELOG.md`](CHANGELOG.md) (изменения по
+версиям / release notes).
 
 ---
 
@@ -61,8 +77,79 @@ EN), [`docs/PIPELINE.md`](docs/PIPELINE.md) (конвейер и агенты, E
 | Оценка набора случаев | `EvaluationOrchestrator` | hit / miss / early_alarm / false_alarm, ранги источника |
 | Агенты-рецензенты | `agents.EVTAgentTeam` | отчёт, проверка чисел, вердикт и расхождение |
 | Синтетика с известной истиной | `graph_evt_agent.synthetic` | ряды с известными $t^{*}$ и $s^{*}$ |
+| Инструменты агента и процедура (с 0.3.0) | `default_registry`, `ProcedureSpec`, `ProcedureAgent`, `SpecAdvisor` | план, хеш плана, трасса вызовов, свидетельства для рецензентов |
+| Три рабочих примера (с 0.3.0) | `presets`, `worked_examples`, `datasets` | данные с проверкой контрольных сумм, числа, сверка с `expected.json` |
 
 Зависимости ядра — только `numpy` и `scipy`. Python ≥ 3.10.
+
+### Процедура, инструменты агента и три примера (с 0.3.0)
+
+Каждый метод — это зарегистрированный инструмент с описанием параметров. Агент
+(`ProcedureAgent`) выполняет план из вызовов инструментов (`ProcedureSpec`). План
+хешируется до чтения данных, а каждый вызов записывается в трассу. LLM может
+**предложить** план (`SpecAdvisor`), видя только схему инструментов и фон, но числа
+дают только инструменты.
+
+| Шаг | Что делает | Инструменты |
+|---|---|---|
+| 0 | вход, план | `input.inspect`, `data.*` |
+| 1 | индикаторы | `signal.bandpass`, `signal.ar_fit`/`ar_innovations`, `indicator.wavelet_energy`, `indicator.dfa`, `indicator.log_spectrum`, `indicator.rhythm_peak`, `indicator.kuramoto_order`, `indicator.mahalanobis`, `indicator.common_mode` |
+| 2 | чистый фон | `background.artifact_mask` |
+| 3 | шкала | `scale.robust_z`, `scale.standard_z`, `scale.recent_past` |
+| 4 | сглаживание, свёртка по узлам | `smooth.trailing_mean`, `aggregate.over_units` |
+| 5 | EVT-порог | `threshold.gev_block`, `threshold.pot`, `threshold.sidak` |
+| 6 | правило события | `events.any_above`, `events.runs`, `events.alarms`, `events.exceedances`, `events.rescue`, `events.decluster` |
+| 7 | калибровка | `calibration.run_probability`, `calibration.exceedance_curve` |
+| 8 | «где» по единицам | `where.latency`, `where.thresholds`, `where.footprint`, `where.residual_z`, `where.agreement`, `where.sign_test` |
+| 9 | «где» на графе | `graph.scalp`, `graph.groups`, `graph.build`, `where.cascade`, `where.rank_sources`, `model.gnn_gat`, `model.occlusion`, `graph.value` |
+
+```python
+from graph_evt_agent import ProcedureAgent, default_registry
+from graph_evt_agent.presets import engine_cmapss
+
+registry = default_registry()
+print(registry.names())                       # все инструменты
+registry.call("threshold.pot", x_background, u_q=0.9, gamma=0.998)   # один вызов, с проверкой параметров
+agent = ProcedureAgent(engine_cmapss())       # план заморожен: agent.frozen_hash
+run = agent.run({"X": sensors})               # run.outputs, run.trace, run.evidence()
+```
+
+Свой инструмент: `registry.register(Tool("family.name", step, "что делает", fn, inputs, outputs, {"p": Param("float", 0.5)}))`.
+
+**Три рабочих примера** ([`examples/`](examples), ноутбуки 07–09). Каждый воспроизводит числа из `expected.json`.
+
+| Пример | Событие | Точка | Индикатор «когда» | Порог | Результат |
+|---|---|---|---|---|---|
+| [двигатель, C-MAPSS FD001](examples/engine_cmapss) | приближение к отказу | цикл | расстояние Махаланобиса (Ледуа — Вульф) | GEV блоков по 3, γ 0,99, 2 подряд; POT 0,8/0,999, 3 подряд | 100/100 и 99/100 двигателей; ложные тревоги на исправных циклах 35 и 7 из 100 |
+| [рынок, S&P 500](examples/market_sp500) | день экстремальной потери | торговый день | −средняя доходность (общая мода) | POT 0,9/0,998, r = 1 | 7 дней при ожидаемых 1,5 |
+| [мозг, Siena PN13-3](examples/brain_siena) | приступ | секунда | 8 семейств по каналам (DWT, ритм, DFA) + R(t) Курамото по полушариям | GEV блоков, γ 0,99 по Шидаку, 10 подряд | приступ найден через +9 с; 37 событий совпадают с детектором диссертации |
+
+**«Когда» и «где» на графе.** Система — это граф: узлы — каналы, датчики или акции,
+рёбра — гипотеза о распространении, построенная только по фону.
+- «Когда» — это чтение графа целиком во времени: медиана по узлам, расстояние
+  Махаланобиса (его матрица точности — взвешенный граф частных корреляций), общая
+  мода или синхронность группы узлов R(t).
+- «Где» — это чтение отдельных узлов в момент события, от простого к сложному:
+  1. меры по узлам без графа (латентность, след, остаток сверх общей моды);
+  2. каскад вовлечения по рёбрам;
+  3. прозрачное ранжирование `rank_sources`;
+  4. GNN/GAT, всегда в паре с пустым графом (`graph.value`).
+- Итог трёх примеров:
+  - «когда» решено во всех трёх;
+  - меры «где» без графа согласованы во всех трёх (ρ > 0: 29 из 35 приступов, 99 из
+    100 двигателей, 4 из 4 эпизодов);
+  - независимая разметка подтверждает «где» только для двигателя (ГНС 87 из 100
+    против 56 у большинства);
+  - на ЭЭГ скальпа сторона очага угадывается на уровне случая (10 из 22);
+  - ни одна гипотеза рёбер пока не превзошла пустой граф.
+
+Подробно — [`docs/PROCEDURE.md`](docs/PROCEDURE.md), §11.
+
+**Чего числа не говорят.**
+- Редкость — не патология.
+- Ребро графа — не причинная связь.
+- Согласие двух мер «где» показывает согласованность ответа, а не его верность.
+- Первый пересёкший порог узел может не быть физическим источником.
 
 ### Установка
 
@@ -119,8 +206,8 @@ poetry add "git+https://github.com/D2718281828nis/Graph-EVT-agent.git#3f62dff016
 машине с копией репозитория и перенесите файл.
 
 ```bash
-python -m pip wheel . --no-deps -w dist            # → dist/graph_evt_agent-0.2.0-py3-none-any.whl
-python -m pip install dist/graph_evt_agent-0.2.0-py3-none-any.whl   # на целевой машине
+python -m pip wheel . --no-deps -w dist            # → dist/graph_evt_agent-0.3.0-py3-none-any.whl
+python -m pip install dist/graph_evt_agent-0.3.0-py3-none-any.whl   # на целевой машине
 python -m pip install /путь/к/Graph-EVT-agent      # или прямо из локальной папки
 ```
 
@@ -128,7 +215,7 @@ python -m pip install /путь/к/Graph-EVT-agent      # или прямо из
 затем перезапустите ядро. Проверка установки:
 
 ```bash
-python -c "import importlib.metadata as m, graph_evt_agent; print(m.version('graph-evt-agent'))"   # 0.2.0
+python -c "import importlib.metadata as m, graph_evt_agent; print(m.version('graph-evt-agent'))"   # 0.3.0
 ```
 
 Минимальный скрипт в своём проекте (CSV, EDF, массив `[время, канал]` или `DataFrame`):
@@ -531,8 +618,77 @@ print(report.pipeline_verdict, report.agent_verdict, report.disagreement)
 | Batch evaluation | `EvaluationOrchestrator` | hit / miss / early_alarm / false_alarm, source ranks |
 | Reviewer agents | `agents.EVTAgentTeam` | report, number check, verdict and disagreement |
 | Synthetic ground truth | `graph_evt_agent.synthetic` | series with known $t^{*}$ and $s^{*}$ |
+| Tools of the agent and the procedure (since 0.3.0) | `default_registry`, `ProcedureSpec`, `ProcedureAgent`, `SpecAdvisor` | plan, plan hash, call trace, evidence for reviewers |
+| Three worked examples (since 0.3.0) | `presets`, `worked_examples`, `datasets` | checksum-verified data, numbers, comparison with `expected.json` |
 
 The core depends only on `numpy` and `scipy`; Python ≥ 3.10.
+
+### The procedure, the agent's tools and three worked examples (since 0.3.0)
+
+Every method is a registered tool with a parameter schema. The agent (`ProcedureAgent`) executes a plan of tool calls
+(`ProcedureSpec`). The plan is hashed before the data is read, and every call is recorded in a trace. An LLM may
+**propose** a plan (`SpecAdvisor`) from the tool schema and the background only, but numbers come only from tools.
+
+| Step | What it does | Tools |
+|---|---|---|
+| 0 | input, plan | `input.inspect`, `data.*` |
+| 1 | indicators | `signal.bandpass`, `signal.ar_fit`/`ar_innovations`, `indicator.wavelet_energy`, `indicator.dfa`, `indicator.log_spectrum`, `indicator.rhythm_peak`, `indicator.kuramoto_order`, `indicator.mahalanobis`, `indicator.common_mode` |
+| 2 | clean background | `background.artifact_mask` |
+| 3 | scale | `scale.robust_z`, `scale.standard_z`, `scale.recent_past` |
+| 4 | smooth, aggregate over nodes | `smooth.trailing_mean`, `aggregate.over_units` |
+| 5 | EVT threshold | `threshold.gev_block`, `threshold.pot`, `threshold.sidak` |
+| 6 | event rule | `events.any_above`, `events.runs`, `events.alarms`, `events.exceedances`, `events.rescue`, `events.decluster` |
+| 7 | calibration | `calibration.run_probability`, `calibration.exceedance_curve` |
+| 8 | where, per unit | `where.latency`, `where.thresholds`, `where.footprint`, `where.residual_z`, `where.agreement`, `where.sign_test` |
+| 9 | where, on the graph | `graph.scalp`, `graph.groups`, `graph.build`, `where.cascade`, `where.rank_sources`, `model.gnn_gat`, `model.occlusion`, `graph.value` |
+
+```python
+from graph_evt_agent import ProcedureAgent, default_registry
+from graph_evt_agent.presets import market_sp500
+
+registry = default_registry()
+registry.describe()                           # JSON schema of every tool, by step
+agent = ProcedureAgent(market_sp500(n_days, episodes))
+run = agent.run({"R": returns, "sectors": sectors})
+run.outputs["extreme_days"], run.spec_hash, [c.as_dict() for c in run.trace]
+```
+
+Register your own tool with `registry.register(Tool("family.name", step, summary, fn, inputs, outputs, params))`.
+
+**Three worked examples** ([`examples/`](examples), notebooks 07–09); each reproduces the numbers in its `expected.json`.
+
+| Example | Event | Point | "When" indicator | Threshold | Result |
+|---|---|---|---|---|---|
+| [engine, C-MAPSS FD001](examples/engine_cmapss) | approach to failure | cycle | Mahalanobis distance (Ledoit–Wolf) | GEV on 3-cycle blocks, γ 0.99, 2 in a row; POT 0.8/0.999, 3 in a row | 100/100 and 99/100 engines; false alarms on healthy cycles 35 and 7 of 100 |
+| [market, S&P 500](examples/market_sp500) | day of extreme loss | trading day | −mean return (common mode) | POT 0.9/0.998, r = 1 | 7 days against 1.5 expected |
+| [brain, Siena PN13-3](examples/brain_siena) | seizure | second | 8 families per channel (DWT, rhythm, DFA) + Kuramoto R(t) per hemisphere | GEV blocks, γ 0.99 split by Šidák, 10 in a row | seizure hit at +9 s; all 37 events identical to the dissertation's detector |
+
+**"When" and "where" on a graph.** A system is a graph. The nodes are channels, sensors or stocks; the edges are a
+hypothesis about spread, built from the background only.
+- "When" reads the whole graph over time, as one of:
+  - the median over nodes;
+  - the Mahalanobis distance (its precision matrix is a weighted partial-correlation graph);
+  - the common mode;
+  - the synchrony R(t) of a node group.
+- "Where" reads single nodes at the event, from simplest to richest:
+  1. graph-free per-node measures (latency, footprint, residual beyond the common mode);
+  2. the cascade along the edges;
+  3. transparent ranking with `rank_sources`;
+  4. GNN/GAT, always paired with the empty graph (`graph.value`).
+- Across the three examples:
+  - "when" is solved in all three;
+  - graph-free "where" is consistent in all three (ρ > 0 in 29 of 35 seizures, 99 of 100 engines, 4 of 4 episodes);
+  - an independent label confirms "where" only for the engine (GNN 87 of 100 against 56 for the majority);
+  - on scalp EEG the side of the focus is found at chance (10 of 22);
+  - no edge hypothesis has yet beaten the empty graph.
+
+Details: [`docs/PROCEDURE.md`](docs/PROCEDURE.md), §11.
+
+**What the numbers do not say.**
+- Rarity is not pathology.
+- An edge is not a causal link.
+- Agreement of two "where" measures shows a consistent answer, not a correct one.
+- The first node to cross need not be the physical source.
 
 ### Installation
 
@@ -585,14 +741,14 @@ Without GitHub access (air-gapped machine, offline server), build a wheel where
 you have a copy of the repository and move the file:
 
 ```bash
-python -m pip wheel . --no-deps -w dist            # → dist/graph_evt_agent-0.2.0-py3-none-any.whl
-python -m pip install dist/graph_evt_agent-0.2.0-py3-none-any.whl   # on the target machine
+python -m pip wheel . --no-deps -w dist            # → dist/graph_evt_agent-0.3.0-py3-none-any.whl
+python -m pip install dist/graph_evt_agent-0.3.0-py3-none-any.whl   # on the target machine
 python -m pip install /path/to/Graph-EVT-agent     # or straight from a local folder
 ```
 
 In Jupyter: `%pip install "graph-evt-agent[notebooks] @ git+https://github.com/D2718281828nis/Graph-EVT-agent.git"`,
 then restart the kernel. Check the install with
-`python -c "import importlib.metadata as m, graph_evt_agent; print(m.version('graph-evt-agent'))"` (prints `0.2.0`).
+`python -c "import importlib.metadata as m, graph_evt_agent; print(m.version('graph-evt-agent'))"` (prints `0.3.0`).
 
 A minimal script in your project (CSV, EDF, a `[time, channel]` array or a `DataFrame`):
 
@@ -1323,6 +1479,12 @@ localisation and interpretation; claim that it improves GNN accuracy only after
 the (a)–(c) rule under a grouped split.
 
 ---
+
+### 11. Процедура и граф / The procedure and the graph
+
+Десять шагов, формулы каждого инструмента и разбор «когда и где на графе» — в
+[`docs/PROCEDURE.md`](docs/PROCEDURE.md). The ten steps, the formula behind each tool and the graph approach to
+"when" and "where" are in [`docs/PROCEDURE.md`](docs/PROCEDURE.md).
 
 ## Лицензия / License
 
