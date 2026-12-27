@@ -245,7 +245,8 @@ def default_registry() -> ToolRegistry:
            background=Param("int", required=True, low=1), block=Param("int", 3, low=1),
            gamma=Param("float", 0.99, low=0, high=1), run=Param("int", 3, low=1),
            reference=Param("int", None, "event time"),
-           relative_to_end=Param("bool", False, "latency relative to the end of the series"))(W.unit_latency)
+           relative_to_end=Param("bool", False, "latency relative to the end of the series"),
+           start=Param("int", None, "first point searched (default: end of the background)", low=0))(W.unit_latency)
     R.tool("where.thresholds", 8, "Each unit's own POT threshold over the background.",
            ("Z", "rows"), "array [unit]", u_q=Param("float", 0.9, low=0, high=1),
            gamma=Param("float", 0.99, low=0, high=1))(W.unit_thresholds)

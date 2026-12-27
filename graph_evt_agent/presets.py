@@ -19,7 +19,8 @@ CMAPSS_MODULE_LINKS = (("Fan", "LPC"), ("LPC", "HPC"), ("HPC", "Burner"), ("Burn
                        ("LPT", "Fan"), ("HPC", "HPT"))
 
 
-def engine_cmapss(background: int = 60, block: int = 3, healthy: int = 30, critical: int = 30) -> ProcedureSpec:
+def engine_cmapss(background: int = 60, block: int = 3, healthy: int = 30, critical: int = 30,
+                  gamma_gev: float = 0.99, where: bool = True) -> ProcedureSpec:
     """One engine run to failure, ``X`` = ``[cycle, sensor]`` of the 14 informative sensors.
 
     "When": Mahalanobis distance from the first ``background`` cycles (Ledoit–Wolf); GEV on block maxima of
@@ -33,7 +34,7 @@ def engine_cmapss(background: int = 60, block: int = 3, healthy: int = 30, criti
         S("data.range", "bg", params={"stop": background}),
         S("indicator.mahalanobis", "hi", ("X", "bg"), why="joint state of all sensors against the healthy background"),
         S("threshold.gev_block", "gev", inputs={"series": "hi"},
-          params={"background": background, "block": block, "gamma": 0.99, "sidak": False},
+          params={"background": background, "block": block, "gamma": gamma_gev, "sidak": False},
           why="block maxima of a slowly drifting indicator"),
         S("events.alarms", "alarms_gev", ("hi", "gev.thresholds.series"), params={"run": 2, "block": block, "start": background}),
         S("data.slice", "hi_bg", ("hi",), params={"stop": background}),
@@ -44,12 +45,13 @@ def engine_cmapss(background: int = 60, block: int = 3, healthy: int = 30, criti
         S("indicator.mahalanobis", "hh", ("X", "bg_h")),
         S("data.slice", "hh_t", ("hh",), params={"stop": background}),
         S("threshold.gev_block", "gev_h", inputs={"series": "hh_t"},
-          params={"background": healthy, "block": block, "gamma": 0.99, "sidak": False}),
+          params={"background": healthy, "block": block, "gamma": gamma_gev, "sidak": False}),
         S("events.alarms", "fa_gev", ("hh_t", "gev_h.thresholds.series"), params={"run": 2, "block": block, "start": healthy}),
         S("data.slice", "hh_b", ("hh",), params={"stop": healthy}),
         S("threshold.pot", "pot_h", ("hh_b",), params={"u_q": 0.8, "gamma": 0.999}),
         S("events.alarms", "fa_pot", ("hh_t", "pot_h.0"), params={"run": 3, "start": healthy}),
-        # where, per sensor
+    )
+    where_steps = (
         S("scale.standard_z", "Z", ("X", "bg")),
         S("where.latency", "latency", ("Z",), params={"background": background, "block": block, "gamma": 0.99,
                                                        "run": 3, "relative_to_end": True}),
@@ -62,10 +64,13 @@ def engine_cmapss(background: int = 60, block: int = 3, healthy: int = 30, criti
         S("graph.groups", "A", params={"groups": groups, "links": CMAPSS_MODULE_LINKS}),
         S("where.cascade", "cascade", ("latency", "A"), inputs={"groups": {"=": groups}}),
     )
-    return ProcedureSpec("engine_cmapss", steps, background, "cycle",
-                         {"alarms_gev": "alarms_gev", "alarms_pot": "alarms_pot", "fa_gev": "fa_gev", "fa_pot": "fa_pot",
-                          "latency": "latency", "footprint": "footprint", "residual_z": "residual_z", "rho": "rho",
-                          "cascade": "cascade"},
+    outputs = {"alarms_gev": "alarms_gev", "alarms_pot": "alarms_pot", "fa_gev": "fa_gev", "fa_pot": "fa_pot",
+               "indicator": "hi", "threshold_gev": "gev.thresholds.series", "threshold_pot": "pot.0"}
+    if where:
+        steps += where_steps
+        outputs |= {"latency": "latency", "footprint": "footprint", "residual_z": "residual_z", "rho": "rho",
+                    "cascade": "cascade", "adjacency": "A"}
+    return ProcedureSpec("engine_cmapss", steps, background, "cycle", outputs,
                          "C-MAPSS turbofan: approach to failure as an extreme event of the joint sensor state.")
 
 

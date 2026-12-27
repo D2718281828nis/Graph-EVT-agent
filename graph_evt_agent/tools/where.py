@@ -19,10 +19,11 @@ from .processing import block_maxima, gev_threshold, pot_threshold
 
 
 def unit_latency(Z: np.ndarray, background: int, block: int = 3, gamma: float = 0.99, run: int = 3,
-                 reference: int | None = None, relative_to_end: bool = False) -> np.ndarray:
+                 reference: int | None = None, relative_to_end: bool = False, start: int | None = None) -> np.ndarray:
     """First persistent crossing of each unit's own GEV threshold after the background, in points; NaN if none.
 
-    Thresholds: GEV on background block maxima of each column of ``Z``; persistence: ``run`` blocks in a row.
+    Thresholds: GEV on background block maxima of each column of ``Z``; persistence: ``run`` blocks in a row; the
+    search starts at ``start`` (default: the end of the background).
     Values are relative to ``reference`` (for example the event time) when it is given, or to the end of the
     series with ``relative_to_end`` (negative: points before the end, as cycles before failure).
     """
@@ -33,7 +34,7 @@ def unit_latency(Z: np.ndarray, background: int, block: int = 3, gamma: float = 
         bm = Z[: nb * block, j].reshape(-1, block).max(1)
         thr, _ = gev_threshold(block_maxima(Z[:, j], block, background), gamma)
         count = 0
-        for i in range(background // block, nb):
+        for i in range((background if start is None else start) // block, nb):
             count = count + 1 if bm[i] > thr else 0
             if count == run:
                 out[j] = (i - run + 1) * block

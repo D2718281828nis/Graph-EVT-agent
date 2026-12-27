@@ -8,7 +8,6 @@ Colors keep a fixed meaning: heuristic = aqua, GNN = blue, GAT = orange,
 validation curves dashed.
 """
 
-import itertools
 from collections.abc import Sequence
 from importlib import import_module
 from typing import Any
@@ -372,7 +371,7 @@ def plot_ratio_events(series: dict, thresholds: dict, events: Sequence[tuple[int
     ax.set_xlim(lo, hi)
     ax.set_xlabel(unit)
     ax.set_ylabel("ratio")
-    ax.legend(frameon=False, fontsize=7, ncol=3, loc="upper left")
+    ax.legend(frameon=False, fontsize=7, ncol=6, loc="upper left", bbox_to_anchor=(0, -0.2))
     _style(ax)
     return fig
 
@@ -437,7 +436,8 @@ def plot_where_units(names: Sequence[str], latency: Sequence[float], footprint: 
 def plot_graph_where(names: Sequence[str], adjacency: np.ndarray, latency: Sequence[float], footprint: Sequence[float],
                      positions: dict[str, tuple[float, float]] | None = None, order: Sequence[int] = (),
                      ax: Any = None) -> Any:
-    """Graph panel: nodes coloured by latency and sized by footprint; arrows follow the first recruitment steps."""
+    """Graph panel: nodes coloured by latency and sized by footprint; arrows go from the earliest nodes to their
+    neighbours that cross next (ties are not ordered). ``order`` is accepted for compatibility and not used."""
     plt = _pyplot()
     fig, ax = (ax.figure, ax) if ax is not None else plt.subplots(figsize=(5, 5))
     n = len(names)
@@ -459,11 +459,16 @@ def plot_graph_where(names: Sequence[str], adjacency: np.ndarray, latency: Seque
     ax.scatter(xy[~finite, 0], xy[~finite, 1], color=NEUTRAL, s=40, zorder=2)
     for i, m in enumerate(names):
         ax.annotate(str(m), xy[i], fontsize=6.5, ha="center", va="center", color="black", zorder=4)
-    steps = list(order)[:6]
-    for a_, b_ in itertools.pairwise(steps):
-        ax.annotate("", xy[b_], xy[a_], arrowprops={"arrowstyle": "-|>", "color": ALARM, "lw": 1.1}, zorder=5)
+    levels = sorted(set(lat[finite]))
+    if len(levels) >= 2:                      # recruitment: from the earliest nodes to their neighbours of the next level
+        first = [i for i in range(n) if lat[i] == levels[0]]
+        second = [i for i in range(n) if lat[i] == levels[1]]
+        for i in first:
+            for j in second:
+                if A[i, j]:
+                    ax.annotate("", xy[j], xy[i], arrowprops={"arrowstyle": "-|>", "color": ALARM, "lw": 1.1}, zorder=5)
     fig.colorbar(sc, ax=ax, shrink=0.7, label="latency")
     ax.set_aspect("equal")
     ax.axis("off")
-    ax.set_title("graph: colour = latency, size = footprint, arrows = first recruitment steps", fontsize=8)
+    ax.set_title("graph: colour = latency, size = footprint, arrows = earliest nodes → next neighbours", fontsize=8)
     return fig

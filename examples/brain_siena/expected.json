@@ -1,0 +1,191 @@
+{
+ "example": "brain_siena",
+ "data": {
+  "siena/PN13/PN13-3.edf": "sha256:820faa1f2874adbeac565d9543d0b36214354c3b0bf52cae767b6ef2042b2b4f"
+ },
+ "checks": [
+  {
+   "key": "points",
+   "expected": 12527,
+   "source": "dissertation-calculations results/generality/siena_example.npz"
+  },
+  {
+   "key": "onset",
+   "expected": 7553,
+   "source": "Seizures-list-PN13.txt; cohort_seizures.csv"
+  },
+  {
+   "key": "end",
+   "expected": 7704
+  },
+  {
+   "key": "hit",
+   "expected": true,
+   "source": "reference_results/brain_siena_w25 (FIXED)"
+  },
+  {
+   "key": "latency",
+   "expected": 9,
+   "source": "SEIZURE_DETECTION_RESULTS.md: PN13-3 +9 (main)"
+  },
+  {
+   "key": "false_events",
+   "expected": 21,
+   "source": "siena_example.npz events"
+  },
+  {
+   "key": "events",
+   "expected": [
+    [
+     1907,
+     1917
+    ],
+    [
+     3177,
+     3188
+    ],
+    [
+     3522,
+     3535
+    ],
+    [
+     4088,
+     4101
+    ],
+    [
+     4159,
+     4178
+    ],
+    [
+     4210,
+     4302
+    ],
+    [
+     4312,
+     4337
+    ],
+    [
+     4350,
+     4395
+    ],
+    [
+     4459,
+     4470
+    ],
+    [
+     4501,
+     4554
+    ],
+    [
+     4572,
+     4604
+    ],
+    [
+     4731,
+     4901
+    ],
+    [
+     5091,
+     5111
+    ],
+    [
+     5155,
+     5201
+    ],
+    [
+     5226,
+     5258
+    ],
+    [
+     5408,
+     5436
+    ],
+    [
+     5588,
+     5601
+    ],
+    [
+     6111,
+     6176
+    ],
+    [
+     6221,
+     6251
+    ],
+    [
+     6330,
+     6345
+    ],
+    [
+     6454,
+     6473
+    ],
+    [
+     6497,
+     6527
+    ],
+    [
+     6570,
+     6603
+    ],
+    [
+     6985,
+     7067
+    ],
+    [
+     7562,
+     7720
+    ],
+    [
+     8286,
+     8310
+    ],
+    [
+     8449,
+     8483
+    ],
+    [
+     8498,
+     8536
+    ],
+    [
+     8558,
+     8577
+    ],
+    [
+     8663,
+     8678
+    ],
+    [
+     8698,
+     8756
+    ],
+    [
+     9229,
+     9247
+    ],
+    [
+     9355,
+     9373
+    ],
+    [
+     10439,
+     10449
+    ],
+    [
+     12015,
+     12037
+    ],
+    [
+     12180,
+     12191
+    ],
+    [
+     12203,
+     12264
+    ]
+   ],
+   "source": "siena_example.npz events (src/siena_final.detect)"
+  }
+ ]
+}

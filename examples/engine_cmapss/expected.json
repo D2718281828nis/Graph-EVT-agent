@@ -1,0 +1,161 @@
+{
+ "example": "engine_cmapss",
+ "data": {
+  "train_FD001.txt": "md5:259f340bac32ce6fa8894815600fa757"
+ },
+ "checks": [
+  {
+   "key": "engines",
+   "expected": 100
+  },
+  {
+   "key": "detected_gev",
+   "expected": 100,
+   "source": "aviation/results.json"
+  },
+  {
+   "key": "detected_pot",
+   "expected": 99,
+   "source": "aviation/results.json"
+  },
+  {
+   "key": "median_lead_gev",
+   "expected": 98,
+   "source": "dissertation g9 table: median lead 76\u201398 cycles"
+  },
+  {
+   "key": "median_lead_pot",
+   "expected": 76,
+   "source": "dissertation g9 table"
+  },
+  {
+   "key": "false_alarm_engines_gev",
+   "expected": 35,
+   "source": "evt_theory.json (healthy cycles 31\u201360)"
+  },
+  {
+   "key": "false_alarm_engines_pot",
+   "expected": 7,
+   "source": "evt_theory.json"
+  },
+  {
+   "key": "where_agreement.positive",
+   "expected": 99,
+   "source": "agreement_engine.csv"
+  },
+  {
+   "key": "where_agreement.median",
+   "expected": 0.62,
+   "tol": 0.005,
+   "source": "agreement_engine.csv"
+  },
+  {
+   "key": "example.engine",
+   "expected": 26,
+   "source": "engine closest to the median life"
+  },
+  {
+   "key": "example.life",
+   "expected": 199
+  },
+  {
+   "key": "gamma_curve.0.false_alarm_engines",
+   "expected": 0.67,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.1.false_alarm_engines",
+   "expected": 0.5,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.2.false_alarm_engines",
+   "expected": 0.47,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.3.false_alarm_engines",
+   "expected": 0.35,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.4.false_alarm_engines",
+   "expected": 0.3,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.5.false_alarm_engines",
+   "expected": 0.3,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.6.false_alarm_engines",
+   "expected": 0.28,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.7.false_alarm_engines",
+   "expected": 0.28,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.8.false_alarm_engines",
+   "expected": 0.26,
+   "tol": 1e-09,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.0.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.1.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.2.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.3.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.4.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.5.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.6.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.7.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  },
+  {
+   "key": "gamma_curve.8.detected",
+   "expected": 1.0,
+   "source": "curve_engine.csv"
+  }
+ ]
+}
