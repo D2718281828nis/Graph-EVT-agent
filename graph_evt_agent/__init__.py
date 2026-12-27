@@ -1,5 +1,7 @@
 """Public API for Graph EVT Agent."""
 
+__version__ = "0.3.0"
+
 from .config import EVTConfig, GraphConfig, InputConfig
 from .evaluation import (
     CaseEvaluation,
@@ -32,6 +34,7 @@ from .onset import (
     rolling_dfa,
 )
 from .pipeline import GraphEVTPipeline
+from .procedure import ProcedureAgent, ProcedureResult, ProcedureSpec, SpecAdvisor, Step
 from .progress import Progress, ProgressEvent
 from .temporal import (
     TEMPORAL_FEATURE_NAMES,
@@ -42,6 +45,7 @@ from .temporal import (
     univariate_graph_episode,
     univariate_temporal_graph,
 )
+from .tools import Param, Tool, ToolRegistry, default_registry
 from .training import (
     ProcessModelTrainer,
     RankingMetrics,
@@ -74,19 +78,28 @@ __all__ = [
     "LabelingConfig",
     "LabelledEpisode",
     "OnsetEstimate",
+    "Param",
     "PipelinePlan",
     "PipelineResult",
+    "ProcedureAgent",
+    "ProcedureResult",
+    "ProcedureSpec",
     "ProcessModelTrainer",
     "Progress",
     "ProgressEvent",
     "RankingMetrics",
     "RollingDFA",
     "SourceRanking",
+    "SpecAdvisor",
+    "Step",
     "TemporalGraph",
     "TemporalGraphConfig",
     "TimeSeriesInput",
+    "Tool",
+    "ToolRegistry",
     "TrainingReport",
     "build_temporal_graph",
+    "default_registry",
     "detect_dfa",
     "dfa_indicator",
     "energy_cusum_onset",

@@ -8,6 +8,7 @@ Colors keep a fixed meaning: heuristic = aqua, GNN = blue, GAT = orange,
 validation curves dashed.
 """
 
+import itertools
 from collections.abc import Sequence
 from importlib import import_module
 from typing import Any
@@ -330,4 +331,139 @@ def plot_temporal_graph(values: np.ndarray, graph: Any, event_time: int | None =
     names = list(getattr(graph, "feature_names", range(features.shape[1])))
     axes["features"].set_yticks(range(len(names)), names)
     axes["features"].set(title="Node features (min–max per row)", xlabel="node")
+    return fig
+
+
+# ---------------------------------------------------------------------------------------------------- procedure figures
+EVENT = "#2a78d6"
+RESCUE = "#eb6834"
+TRUTH = "#fbe3d6"
+
+
+def _label(key: Any) -> str:
+    return " ".join(map(str, key)) if isinstance(key, tuple) else str(key)
+
+
+def plot_ratio_events(series: dict, thresholds: dict, events: Sequence[tuple[int, int]], *, background: int,
+                      onset: int | None = None, end: int | None = None, rescued: Sequence[tuple[int, int]] = (),
+                      window: tuple[int, int] | None = None, unit: str = "point", ax: Any = None) -> Any:
+    """'When': the largest ratio of a path's series to their EVT thresholds, the level 1, events and the truth.
+
+    ``series`` and ``thresholds`` share keys (one path); a ratio above 1 means some series is above its threshold.
+    """
+    plt = _pyplot()
+    fig, ax = (ax.figure, ax) if ax is not None else plt.subplots(figsize=(10, 3.2))
+    ratio = np.max([np.asarray(series[k]) / thresholds[k] for k in thresholds], 0)
+    t = np.arange(len(ratio))
+    lo, hi = window if window else (0, len(ratio))
+    ax.axvspan(0, background, color="#f1f0ec", lw=0, label="background")
+    if onset is not None:
+        ax.axvspan(onset, end if end is not None else onset + 1, color=TRUTH, lw=0, label="annotated event")
+    ax.plot(t[lo:hi], ratio[lo:hi], color=MUTED, lw=0.7, label="max ratio to EVT threshold")
+    ax.axhline(1.0, color=ALARM, lw=1, ls="--", label="threshold")
+    top = np.nanmax(ratio[lo:hi]) * 1.05
+    for a, b in events:
+        if b > lo and a < hi:
+            color = RESCUE if (a, b) in set(map(tuple, rescued)) else EVENT
+            ax.plot([max(a, lo), min(b, hi)], [top, top], color=color, lw=4, solid_capstyle="butt")
+    ax.plot([], [], color=EVENT, lw=4, label="event")
+    if len(rescued):
+        ax.plot([], [], color=RESCUE, lw=4, label="rescue event")
+    ax.set_xlim(lo, hi)
+    ax.set_xlabel(unit)
+    ax.set_ylabel("ratio")
+    ax.legend(frameon=False, fontsize=7, ncol=3, loc="upper left")
+    _style(ax)
+    return fig
+
+
+def plot_calibration(gammas: Sequence[float], observed: Sequence[float], nominal: Sequence[float], *,
+                     working: float | None = None, ylabel: str = "false alarms", ax: Any = None) -> Any:
+    """Observed against nominal false alarms as the EVT level γ varies (x = 1 − γ, log scale, reversed)."""
+    plt = _pyplot()
+    fig, ax = (ax.figure, ax) if ax is not None else plt.subplots(figsize=(4.6, 3.6))
+    q = 1 - np.asarray(gammas, float)
+    ax.plot(q, nominal, "--", color=MUTED, lw=1.1, label="nominal (from γ)")
+    ax.plot(q, observed, "-o", color=EVENT, ms=4, lw=1.4, label="observed")
+    if working is not None:
+        w = np.isclose(gammas, working)
+        ax.scatter(q[w], np.asarray(observed)[w], s=120, facecolor="none", edgecolor=ALARM, lw=1.4, zorder=3,
+                   label=f"working point γ = {working}")
+    ax.set_xscale("log")
+    if np.all(np.asarray(observed) > 0) and np.all(np.asarray(nominal) > 0):
+        ax.set_yscale("log")
+    ax.invert_xaxis()
+    ax.set_xlabel("1 − γ (background exceedance probability)")
+    ax.set_ylabel(ylabel)
+    ax.legend(frameon=False, fontsize=7)
+    _style(ax)
+    return fig
+
+
+def plot_where_units(names: Sequence[str], latency: Sequence[float], footprint: Sequence[float],
+                     residual: Sequence[float], groups: Sequence[str] | None = None, *, latency_label: str = "latency",
+                     top: int = 12) -> Any:
+    """'Where' per unit: latency of the first ``top`` units (lollipop) over footprint against residual z (scatter)."""
+    plt = _pyplot()
+    fig, (a, b) = plt.subplots(2, 1, figsize=(5, 7), gridspec_kw={"hspace": 0.4})
+    names, lat = list(names), np.asarray(latency, float)
+    groups = list(groups) if groups is not None else ["unit"] * len(names)
+    palette = ["#2a78d6", "#eb6834", "#1baf7a", "#4a3aa7", "#e87ba4", "#b08900", "#52514e"]
+    color = {g: palette[i % len(palette)] for i, g in enumerate(dict.fromkeys(groups))}
+    order = [i for i in np.argsort(np.where(np.isfinite(lat), lat, np.inf), kind="stable") if np.isfinite(lat[i])][:top][::-1]
+    y = np.arange(len(order))
+    x0 = min(0.0, float(np.nanmin(lat))) if len(order) else 0.0
+    a.hlines(y, x0, lat[order], color="#e6e5e0", lw=1.2)
+    a.scatter(lat[order], y, s=36, color=[color[groups[i]] for i in order], zorder=3)
+    a.set_yticks(y)
+    a.set_yticklabels([names[i] for i in order], fontsize=7)
+    a.set_xlabel(latency_label)
+    a.set_title(f"first {len(order)} units to cross their own EVT threshold", fontsize=9)
+    b.scatter(footprint, residual, s=32, color=[color[g] for g in groups], zorder=3)
+    for i in np.argsort(residual)[::-1][:6]:
+        b.annotate(names[i], (footprint[i], residual[i]), fontsize=6.5, color=MUTED, xytext=(3, 3), textcoords="offset points")
+    b.axhline(0, color=MUTED, lw=0.7, ls=":")
+    b.set_xlabel("footprint (share above own EVT threshold)")
+    b.set_ylabel("residual z beyond the common mode")
+    if len(color) > 1:
+        from matplotlib.lines import Line2D
+        b.legend(handles=[Line2D([], [], marker="o", ls="", color=c, label=g) for g, c in color.items()], fontsize=6.5,
+                 frameon=False)
+    for ax in (a, b):
+        _style(ax)
+    return fig
+
+
+def plot_graph_where(names: Sequence[str], adjacency: np.ndarray, latency: Sequence[float], footprint: Sequence[float],
+                     positions: dict[str, tuple[float, float]] | None = None, order: Sequence[int] = (),
+                     ax: Any = None) -> Any:
+    """Graph panel: nodes coloured by latency and sized by footprint; arrows follow the first recruitment steps."""
+    plt = _pyplot()
+    fig, ax = (ax.figure, ax) if ax is not None else plt.subplots(figsize=(5, 5))
+    n = len(names)
+    if positions is None:
+        ang = 2 * np.pi * np.arange(n) / n
+        xy = np.column_stack([np.cos(ang), np.sin(ang)])
+    else:
+        lower = {k.lower(): v for k, v in positions.items()}
+        xy = np.array([lower[str(m).lower()] for m in names], float)
+    A = np.asarray(adjacency, bool)
+    for i in range(n):
+        for j in range(i + 1, n):
+            if A[i, j]:
+                ax.plot(*xy[[i, j]].T, color="#e6e5e0", lw=0.8, zorder=1)
+    lat = np.asarray(latency, float)
+    finite = np.isfinite(lat)
+    sc = ax.scatter(xy[finite, 0], xy[finite, 1], c=lat[finite], cmap="viridis_r", s=60 + 400 * np.asarray(footprint)[finite],
+                    edgecolor="white", zorder=3)
+    ax.scatter(xy[~finite, 0], xy[~finite, 1], color=NEUTRAL, s=40, zorder=2)
+    for i, m in enumerate(names):
+        ax.annotate(str(m), xy[i], fontsize=6.5, ha="center", va="center", color="black", zorder=4)
+    steps = list(order)[:6]
+    for a_, b_ in itertools.pairwise(steps):
+        ax.annotate("", xy[b_], xy[a_], arrowprops={"arrowstyle": "-|>", "color": ALARM, "lw": 1.1}, zorder=5)
+    fig.colorbar(sc, ax=ax, shrink=0.7, label="latency")
+    ax.set_aspect("equal")
+    ax.axis("off")
+    ax.set_title("graph: colour = latency, size = footprint, arrows = first recruitment steps", fontsize=8)
     return fig

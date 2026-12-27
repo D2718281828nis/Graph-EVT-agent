@@ -252,3 +252,33 @@ class EvaluationOrchestrator:
                 evaluations.append(evaluation)
                 progress.advance(f"{evaluation.case_id}: {evaluation.route} {evaluation.outcome}")
         return EvaluationReport(tuple(evaluations), self.k)
+
+
+# ---------------------------------------------------------------------------------------------------- event scoring
+def score_events(events: list[tuple[int, int]], onset: int, end: int, background_end: int, margin: int = 60) -> dict[str, Any]:
+    """Score the events of one record against one annotated event, all in points.
+
+    * **hit**: an event whose start lies in ``[onset − margin, end]``; ``latency`` = its start − onset;
+    * **false events**: events lying wholly in ``[background_end, onset − margin]``;
+    * **alarm share**: the share of that interval covered by events; ``span`` is its length.
+    An event that started before ``onset − margin`` and is still running is not a hit.
+    """
+    hits = [e for e in events if onset - margin <= e[0] <= end]
+    false = [e for e in events if e[0] >= background_end and e[1] <= onset - margin]
+    span = max(onset - margin - background_end, 1)
+    covered = sum(max(0, min(e[1], onset - margin) - max(e[0], background_end)) for e in events)
+    return {"hit": bool(hits), "latency": int(hits[0][0] - onset) if hits else None, "false_events": len(false),
+            "alarm_share": float(covered / span), "span": int(span)}
+
+
+def chance_hit_probability(false_per_point: float, duration: int, margin: int = 60) -> float:
+    """Probability that a random alarm process with the record's false-event rate hits an event of ``duration``."""
+    return float(1 - np.exp(-false_per_point * (duration + margin)))
+
+
+def chance_p(k: int, probabilities: Iterable[float]) -> float:
+    """P(at least k hits) for independent hits with the given probabilities (exact convolution)."""
+    dist = np.array([1.0])
+    for q in probabilities:
+        dist = np.convolve(dist, [1 - q, q])
+    return float(dist[k:].sum())
