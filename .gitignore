@@ -15,3 +15,6 @@ dist/
 # Files written by the tutorial notebooks
 notebooks/*.csv
 notebooks/*.npz
+
+# Results written by the worked examples (examples/*/run.py)
+examples/*/results/

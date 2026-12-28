@@ -1,0 +1,138 @@
+{
+ "example": "market_sp500",
+ "data": {
+  "all_stocks_5yr.csv": "md5:6d2f3f2529cf6d8b443c8f4beee5638b",
+  "constituents_financials_2018-02-08.csv": "md5:8e571d9a5791c6355cd5ef8455d56920"
+ },
+ "checks": [
+  {
+   "key": "stocks",
+   "expected": 470,
+   "source": "finance/results.json"
+  },
+  {
+   "key": "test_days",
+   "expected": 758,
+   "source": "finance/results.json"
+  },
+  {
+   "key": "threshold",
+   "expected": 0.02688690737466922,
+   "tol": 1e-09,
+   "source": "finance/results.json thr_pot"
+  },
+  {
+   "key": "expected_days",
+   "expected": 1.516,
+   "tol": 1e-09
+  },
+  {
+   "key": "extreme_days",
+   "expected": {
+    "2015-08-21": 0.028574818386850134,
+    "2015-08-24": 0.042451156959992055,
+    "2015-09-01": 0.029003352101173052,
+    "2015-09-28": 0.028159411220408943,
+    "2016-06-24": 0.041475081725622004,
+    "2016-09-09": 0.02753066117183568,
+    "2018-02-05": 0.03751077824947905
+   },
+   "source": "finance/results.json extreme_days"
+  },
+  {
+   "key": "extreme_weeks",
+   "expected": [
+    "2015-08-19",
+    "2016-06-20"
+   ],
+   "source": "finance/results.json gev_extreme_weeks"
+  },
+  {
+   "key": "clusters.gap_5.clusters",
+   "expected": 6,
+   "source": "finance/results.json declustered"
+  },
+  {
+   "key": "clusters.gap_20.clusters",
+   "expected": 4
+  },
+  {
+   "key": "gamma_curve.0.observed",
+   "expected": 68,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.1.observed",
+   "expected": 44,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.2.observed",
+   "expected": 26,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.3.observed",
+   "expected": 14,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.4.observed",
+   "expected": 9,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.5.observed",
+   "expected": 7,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.6.observed",
+   "expected": 4,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.7.observed",
+   "expected": 3,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "gamma_curve.8.observed",
+   "expected": 3,
+   "source": "curve_market.csv"
+  },
+  {
+   "key": "where_rho.2015-08",
+   "expected": 0.7939393939393938,
+   "tol": 1e-06,
+   "source": "finance/results.json localization"
+  },
+  {
+   "key": "where_rho.2016-06",
+   "expected": 0.9515151515151514,
+   "tol": 1e-06,
+   "source": "finance/results.json localization"
+  },
+  {
+   "key": "where_rho.2016-09",
+   "expected": 0.9483326481409007,
+   "tol": 1e-06,
+   "source": "finance/results.json localization"
+  },
+  {
+   "key": "where_rho.2018-02",
+   "expected": 0.5592731001856595,
+   "tol": 1e-06,
+   "source": "finance/results.json localization"
+  },
+  {
+   "key": "where_agreement.positive",
+   "expected": 4
+  },
+  {
+   "key": "where_agreement.p",
+   "expected": 0.0625,
+   "tol": 1e-09
+  }
+ ]
+}

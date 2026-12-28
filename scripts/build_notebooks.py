@@ -90,6 +90,20 @@ result = pipeline.run_detailed(source, verbose=False)
 
 A pandas `DataFrame`, a `dict[str, array]` or a NumPy `[time, channel]` array work as well.
 Continue with **02_label_episodes.ipynb** to turn long recordings into labelled episodes."""),
+    md("""## Since 0.3.0: the same run as a frozen procedure
+
+`GraphEVTPipeline` is one preset of a general procedure. `ProcedureAgent` runs any plan of registered tools
+(wavelets, DFA, Kuramoto synchrony, EVT thresholds, run rules, "where" measures …), hashes the plan before it reads
+the data and keeps a trace of every tool call. The legacy preset wraps this notebook's pipeline and gives the
+same numbers; notebook **06** builds a plan from the tools, and **07–09** run the three worked examples."""),
+    code("""from graph_evt_agent import ProcedureAgent, ProcedureSpec
+
+agent = ProcedureAgent(ProcedureSpec.legacy_v02(pipeline.evt_config, pipeline.graph_config))
+run = agent.run({"values": multichannel.values})
+legacy = run.outputs["run"]
+print("spec hash:", run.spec_hash[:16], "| same alarm as above:",
+      legacy.detection.time_index == nd.detection.time_index)
+print([call.name for call in run.trace])"""),
 ]
 
 notebooks["02_label_episodes.ipynb"] = [
@@ -472,6 +486,284 @@ pd.DataFrame(rows).pivot(index="method", columns="case",
   or rule `"amplitude"` for such events."""),
 ]
 
+
+notebooks["06_procedure_tools_graph.ipynb"] = [
+    md("""# 6. The procedure: tools of the agent, a frozen plan, "when" and "where" on a graph
+
+Every mathematical method of Graph-EVT-agent is a **tool**: a registered, deterministic function with a parameter
+schema. The **procedure agent** runs a plan of tool calls (a `ProcedureSpec`) that is hashed before any data is
+read, and it records every call. An LLM may *propose* a plan from the tool schema and the background, but numbers
+come only from tools.
+
+This notebook uses synthetic data with a known answer:
+1. list the tools by step;
+2. write a plan for "when";
+3. run it and read the trace;
+4. answer "where" without a graph and then on a graph, always against the empty graph;
+5. let a (fake) LLM propose a plan.
+"""),
+    code(SETUP),
+    code("""from graph_evt_agent import ProcedureAgent, ProcedureSpec, Step, default_registry
+from graph_evt_agent.synthetic import make_propagation_episode
+from graph_evt_agent import visualization as viz
+
+registry = default_registry()
+steps = {0: "input, data", 1: "indicators", 2: "clean background", 3: "scale", 4: "smooth, aggregate",
+         5: "EVT threshold", 6: "event rule", 7: "calibration", 8: "where (per unit)", 9: "where (graph)"}
+table = pd.DataFrame([{"step": t["step"], "stage": steps[t["step"]], "tool": t["name"], "what it does": t["summary"]}
+                      for t in registry.describe()])
+table[table.step > 0]"""),
+    md("""## A plan for "when"
+
+The data: 6 channels on a ring. A burst starts in channel `ch2` at point 420 and spreads to its neighbours. The
+first 400 points are the background. The plan:
+1. robust |z| against the background;
+2. the mean of the 3 largest channels;
+3. a GEV threshold on background block maxima (block 10, γ 0.99);
+4. at least 3 points in a row."""),
+    code("""episode = make_propagation_episode(n_channels=6, source=2, seed=1, baseline_size=400)
+spec = ProcedureSpec("demo_when", (
+    Step("data.range", "bg", params={"stop": 400}),
+    Step("scale.robust_z", "z", ("x", "bg"), params={"sided": "two"}, why="scale every channel by its background"),
+    Step("aggregate.over_units", "indicator", ("z",), params={"how": "top_k", "k": 3}, why="graph-level readout"),
+    Step("threshold.gev_block", "gev", inputs={"series": "indicator"},
+         params={"background": 400, "block": 10, "gamma": 0.99, "sidak": False}),
+    Step("events.any_above", "over", inputs={"series": {"i": "indicator"}, "thresholds": {"i": "gev.thresholds.series"}}),
+    Step("events.runs", "events", ("over",), params={"run": 3, "start": 400}),
+), background=400, outputs={"events": "events", "threshold": "gev.thresholds.series"})
+
+agent = ProcedureAgent(spec, registry)
+print("plan:", *agent.plan(), sep="\\n  ")
+run = agent.run({"x": episode.values})
+print("\\nspec hash", run.spec_hash[:16], "| events", run.outputs["events"], "| truth", episode.event_time)
+pd.DataFrame([c.as_dict() for c in run.trace])[["tool", "params", "output", "seconds"]]"""),
+    code("""fig = viz.plot_ratio_events({"indicator": run.workspace["indicator"]},
+                            {"indicator": run.outputs["threshold"]}, run.outputs["events"],
+                            background=400, onset=episode.event_time, end=episode.event_time + 20)"""),
+    md("""**The plan is frozen.** Changing a parameter after the agent was built is refused, so a result can never
+come from a plan other than the one whose hash it reports."""),
+    code("""agent.spec.steps[3].params["gamma"] = 0.5
+try:
+    agent.run({"x": episode.values})
+except RuntimeError as error:
+    print("refused:", error)"""),
+    md("""## "Where": per unit first, then on the graph
+
+The three per-unit measures are the same in every example:
+
+* **latency**: when the unit first crosses its own EVT threshold persistently;
+* **footprint**: the share of the event window in which the unit is above its own threshold;
+* **residual z**: the unit's change beyond β × the common mode, in its idiosyncratic sd.
+
+On the graph, the **cascade** reads the recruitment order along the edges: a source candidate precedes all its
+neighbours."""),
+    code("""R = registry
+Z = R.call("scale.robust_z", episode.values, np.arange(400))
+latency = R.call("where.latency", Z, background=400, block=3, gamma=0.99, run=2, reference=episode.event_time)
+thr = R.call("where.thresholds", Z, np.arange(400))
+footprint = R.call("where.footprint", Z, thr, slice(420, 450))
+residual = R.call("where.residual_z", Z, slice(420, 450), slice(0, 400))
+ring = np.eye(6, dtype=bool) | np.roll(np.eye(6, dtype=bool), 1, 1) | np.roll(np.eye(6, dtype=bool), -1, 1)
+cascade = R.call("where.cascade", latency, ring, None)
+print("true source:", episode.channel_names[episode.source], "| earliest:",
+      [episode.channel_names[i] for i in cascade["first"]], "| sources by cascade:",
+      [episode.channel_names[i] for i in cascade["sources"]])
+print("agreement of footprint and residual z: ρ =", round(R.call("where.agreement", footprint, residual), 2))
+fig = viz.plot_where_units(episode.channel_names, latency, footprint, residual, latency_label="points after onset")"""),
+    code("""fig = viz.plot_graph_where(episode.channel_names, ring, latency, footprint)"""),
+    md("""**A graph must beat the empty graph.** A learned model (GNN/GAT) is always fitted twice, on the graph and on the
+empty graph, and `graph.value` decides with a rule fixed in advance. The graph has value only if all three hold:
+(a) the mean gain is > 0, (b) the gain is > 0 on every seed, (c) the Nadeau–Bengio p over folds is < 0.05.
+In the dissertation's three systems, no edge hypothesis has passed this rule yet. That is why the empty-graph
+control is part of every graph run, not an option."""),
+    code("""rng = np.random.default_rng(SEED)
+empty = 0.80 + 0.01 * rng.normal(size=(3, 5))            # [seed, fold] scores on the empty graph
+pd.DataFrame([{"case": name, **{k: v for k, v in R.call("graph.value", g, empty, test_train_ratio=0.25).items()
+                                if k in ("gain_mean", "p", "a_mean_gain", "b_every_seed", "c_significant",
+                                         "graph_has_value")}}
+              for name, g in {"graph helps": empty + 0.04,
+                              "graph helps on 2 of 3 seeds": empty + np.array([[0.04], [0.04], [-0.02]])}.items()])"""),
+    md("""## An LLM may propose the plan, never the numbers
+
+`SpecAdvisor` sends the tool schema and a summary of the **background only** to a chat client and parses the plan
+it returns. The plan is validated against the registry and frozen before the agent reads the test part. Here a
+fake client returns the plan above; an unknown tool or an out-of-range parameter is rejected."""),
+    code("""import json
+from graph_evt_agent import SpecAdvisor
+from graph_evt_agent.agents import verify_numbers
+
+class FakeClient:
+    def __init__(self, reply): self.reply = reply
+    def complete(self, system, user): return self.reply
+
+fresh = ProcedureSpec.from_json(spec.to_json())
+proposed = SpecAdvisor(FakeClient(fresh.to_json())).propose(episode.values[:400])
+print("proposed plan accepted, hash", proposed.hash()[:16])
+bad = json.loads(fresh.to_json()); bad["steps"][3]["params"]["gamma"] = 3
+try:
+    SpecAdvisor(FakeClient(json.dumps(bad))).propose(episode.values[:400])
+except ValueError as error:
+    print("rejected:", error)
+result = ProcedureAgent(proposed, registry).run({"x": episode.values})
+print("a review that invents a number is flagged:", verify_numbers("The event starts at 777.", result.evidence()))"""),
+]
+
+DATA_NOTE = """The data is downloaded once and checked (MD5 or SHA-256) by `graph_evt_agent.datasets`; a verified copy in
+`$GRAPH_EVT_DATA` or in a sibling `dissertation-calculations/data` folder is used in place."""
+
+notebooks["07_engine_cmapss.ipynb"] = [
+    md("""# 7. Worked example: engine (C-MAPSS FD001)
+
+**Event:** an engine's approach to failure, as an extreme event of its joint sensor state.
+**Unit of a point:** one flight cycle.
+**Data:** 100 turbofan engines run to failure, 14 informative sensors (NASA C-MAPSS).
+
+The preset `engine_cmapss()` is the ten-step procedure for this system:
+1. the indicator is the Mahalanobis distance from the first 60 cycles, with Ledoit–Wolf shrinkage;
+2. the thresholds are GEV on 3-cycle block maxima (γ 0.99, 2 blocks in a row) and POT (u 0.8, γ 0.999, 3 cycles in
+   a row);
+3. a healthy check fits everything on cycles 1–30 and counts alarms on cycles 31–60;
+4. "where" is answered per sensor and along the module graph.
+
+""" + DATA_NOTE),
+    code(SETUP),
+    code("""import json
+from pathlib import Path
+from graph_evt_agent import worked_examples as WE, visualization as viz
+from graph_evt_agent.presets import engine_cmapss
+
+print(*[f"{s.tool:28s} {s.params}" for s in engine_cmapss().steps], sep="\\n")"""),
+    code("""result = WE.engine()          # about two minutes: 100 engines, then the γ curve
+summary = {k: result[k] for k in ("detected_gev", "detected_pot", "median_lead_gev", "median_lead_pot",
+                                  "false_alarm_engines_gev", "false_alarm_engines_pot")}
+summary"""),
+    md("""## Does it reproduce the frozen numbers?"""),
+    code("""expected = json.loads(Path("../examples/engine_cmapss/expected.json").read_text())
+check = pd.DataFrame(WE.compare(result, expected))
+print(f"{check.ok.sum()} of {len(check)} reproduced")
+check[["key", "expected", "reproduced", "ok"]]"""),
+    md("""## "When": one engine, and the γ curve"""),
+    code("""ex = result["example"]; o = result["_runs"][ex["engine"]].outputs
+fig = viz.plot_ratio_events({"Mahalanobis": o["indicator"]}, {"Mahalanobis": o["threshold_gev"]},
+                            [(a, a + 1) for a in o["alarms_gev"][:1]], background=60, unit="cycle")
+fig.axes[0].set_title(f"engine {ex['engine']} (life {ex['life']} cycles): first GEV alarm "
+                      f"{ex['life'] - o['alarms_gev'][0]} cycles before failure", fontsize=9)
+c = result["gamma_curve"]
+fig = viz.plot_calibration([x["gamma"] for x in c], [x["false_alarm_engines"] for x in c], [x["nominal"] for x in c],
+                           working=0.99, ylabel="share of engines with a false alarm")
+pd.DataFrame(c).round(3)"""),
+    md("""Detection before failure stays at 100 % for every γ. The share of engines with a false alarm on healthy cycles
+falls from 0.67 to 0.26, but it stays far above the nominal rate: the healthy cycles of real engines already
+drift."""),
+    md("""## "Where": sensors and the module graph"""),
+    code("""fig = viz.plot_where_units(ex["units"], ex["latency"], ex["footprint"], ex["residual_z"], ex["groups"],
+                           latency_label="cycles before failure")
+fig = viz.plot_graph_where(ex["units"], o["adjacency"], np.array(ex["latency"], float), ex["footprint"])
+print("earliest module:", ex["earliest_module"], "| ρ(footprint, residual z) =", round(ex["rho"], 2))
+print("all engines:", result["where_agreement"])"""),
+    md("""Footprint and residual z agree in 99 of 100 engines (median ρ 0.62). An independent label of the fault exists
+for FD003, the HPC or fan signature. Against it, the dissertation's GNN (occlusion of a module) matched in 87 of
+100 engines, against 56 for always guessing the majority class; the cascade matched in only 52. On the grouped
+split, no edge hypothesis has beaten the empty graph."""),
+]
+
+notebooks["08_market_sp500.ipynb"] = [
+    md("""# 8. Worked example: market (S&P 500)
+
+**Event:** a day of extreme market loss, as an extreme event of the common mode.
+**Unit of a point:** one trading day.
+**Data:** 470 stocks, 2013-02-11 … 2018-02-07; the background is the first 500 days.
+
+""" + DATA_NOTE),
+    code(SETUP),
+    code("""import json
+from pathlib import Path
+from graph_evt_agent import worked_examples as WE, visualization as viz
+
+result = WE.market()
+print(result["stocks"], "stocks,", result["test_days"], "test days; threshold", round(result["threshold"], 6))
+pd.Series(result["extreme_days"], name="loss L").to_frame()"""),
+    code("""expected = json.loads(Path("../examples/market_sp500/expected.json").read_text())
+check = pd.DataFrame(WE.compare(result, expected))
+print(f"{check.ok.sum()} of {len(check)} reproduced")
+check[["key", "expected", "reproduced", "ok"]]"""),
+    md("""## "When": the common mode and its POT threshold; observed against expected days"""),
+    code("""ws = result["_run"].workspace
+fig = viz.plot_ratio_events({"L": ws["L"]}, {"L": result["threshold"]}, [(i, i + 1) for i in ws["extreme_days"]],
+                            background=500, unit="trading day")
+c = result["gamma_curve"]
+fig = viz.plot_calibration([x["gamma"] for x in c], [x["observed"] for x in c], [x["expected"] for x in c],
+                           working=0.998, ylabel="extreme days")
+pd.DataFrame(c).round(3)"""),
+    md("""Up to γ 0.97 the observed days follow the expected ones. Deeper in the tail the test period has many more
+extreme days than the background predicts: 7 against 1.5 at γ 0.998. They come in clusters
+(θ = 0.86 at a 5-day gap)."""),
+    md("""## "Where": sectors beyond the market"""),
+    code("""ex = result["example"]
+table = pd.DataFrame({"footprint": ex["footprint"], "residual z": ex["residual_z"]}).sort_values("residual z",
+                                                                                                ascending=False)
+print("ρ per episode:", {k: round(v, 2) for k, v in result["where_rho"].items()}, "|", result["where_agreement"])
+table.round(2)"""),
+    md("""Footprint and residual z agree in all four episodes (p = 0.062 with four events). There is no independent
+label of a market "source", so this agreement shows consistency, not correctness."""),
+]
+
+notebooks["09_brain_siena.ipynb"] = [
+    md("""# 9. Worked example: brain (Siena scalp EEG, record PN13-3)
+
+**Event:** a seizure, as an extreme event of rhythm, band energy, scaling and synchrony.
+**Unit of a point:** one second.
+**Data:** PhysioNet Siena Scalp EEG, record PN13-3: 3.5 h, 23 channels, one seizure at 7553–7704 s. The
+background is the first hour.
+
+This is the full procedure, with two paths:
+* **main path**: 8 indicator families per channel (DWT energy 8–16, 4–8 and 2–4 Hz; θ/α/β rhythm peak; DFA F and α).
+  Each is scaled by its robust z against the clean background, minus the recent past (300 points), averaged over 10
+  and 30 points, and summarised by the median over channels. Thresholds are GEV on block maxima, with γ 0.99 split
+  over 16 series. An event needs 10 points in a row.
+* **rescue path**: the Kuramoto order parameter of the 8–16 Hz rhythm per hemisphere, through the same chain. Its
+  events are kept only where the main path is silent.
+
+""" + DATA_NOTE + """ The record is 577 MB."""),
+    code(SETUP),
+    code("""import json
+from pathlib import Path
+from graph_evt_agent import worked_examples as WE, visualization as viz
+from graph_evt_agent.presets import brain_scalp_eeg
+from graph_evt_agent.tools.where import POS_1020, hemisphere
+
+pd.DataFrame([{"tool": s.tool, "why": s.why} for s in brain_scalp_eeg(512, [[0], [1]]).steps])"""),
+    code("""result = WE.brain()           # about 15 s
+{k: result[k] for k in ("onset", "end", "hit", "latency", "false_events", "false_per_hour", "artifact_points")}"""),
+    code("""expected = json.loads(Path("../examples/brain_siena/expected.json").read_text())
+check = pd.DataFrame(WE.compare(result, expected))
+print(f"{check.ok.sum()} of {len(check)} reproduced (events identical to the dissertation's detector)")
+check[["key", "ok"]]"""),
+    md("""## "When": the main path around the seizure, and over the whole record"""),
+    code("""o = result["_run"].outputs
+for window in ((result["onset"] - 600, result["end"] + 300), None):
+    fig = viz.plot_ratio_events(o["main"], o["thresholds_main"], o["events"], background=3600, onset=result["onset"],
+                                end=result["end"], rescued=o["rescued"], window=window, unit="second")"""),
+    code("""c = result["gamma_curve"]
+fig = viz.plot_calibration([x["gamma"] for x in c], [x["false_per_hour"] for x in c],
+                           [x["nominal_per_hour_bound"] for x in c], working=0.99, ylabel="false events per hour")
+pd.DataFrame(c).round(2)"""),
+    md("""**Read this honestly.** On this record the false-event rate does not fall as γ rises: the background has
+excursions that are as extreme, against the recent past, as the seizure. Across the 13-patient cohort the rate falls
+from 11.3 to 7.5 per hour over the same γ range, and all 38 seizures stay detected. At the working γ 0.99 the
+cohort has 38 of 38 seizures and 610 false events in 68.2 h (8.94 per hour); the main path alone finds 37 of 38."""),
+    md("""## "Where": channels and the scalp graph"""),
+    code("""w = result["where"]
+fig = viz.plot_where_units(result["channels"], w["latency"], w["footprint"], w["residual_z"],
+                           [hemisphere(n) for n in result["channels"]], latency_label="seconds after onset")
+fig = viz.plot_graph_where(result["channels"], w["adjacency"], np.array(w["latency"], float), w["footprint"],
+                           positions=POS_1020)
+print("earliest hemisphere:", w["earliest_hemisphere"], "| ρ(footprint, residual z) =", round(w["rho"], 2))"""),
+    md("""The earliest channels on this record are on the left, where PN13's clinical focus is (left temporal). One
+record is an illustration, not evidence. Across the cohort, graph ranking picked the side of the focus in 10 of 22
+seizures and synchrony in 8 of 20, both at chance. Localisation on scalp EEG is not solved by this procedure."""),
+]
+
 only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""
 for name, cells in notebooks.items():
     if not name.startswith(only):
@@ -480,7 +772,7 @@ for name, cells in notebooks.items():
         "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
         "language_info": {"name": "python"}})
     if "--execute" in sys.argv:
-        NotebookClient(nb, timeout=600, kernel_name="python3",
+        NotebookClient(nb, timeout=1800, kernel_name="python3",
                        resources={"metadata": {"path": str(ROOT)}}).execute()
     nbformat.write(nb, ROOT / name)
     print("wrote", name)

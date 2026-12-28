@@ -3,6 +3,66 @@
 All notable changes to this project are documented here. Versions follow
 [semantic versioning](https://semver.org/).
 
+## [0.3.0] – 2026-12-28
+
+One ten-step procedure for extreme events, with every mathematical method as a tool of the agent, and three worked
+examples that reproduce published numbers. Everything new is additive: `GraphEVTPipeline` and the 0.2.0 API are
+unchanged.
+
+### Added
+
+- `graph_evt_agent.tools`:
+  - `Param`, `Tool`, `ToolCall` and `ToolRegistry`: parameter schemas, validation, `describe()` as JSON and a trace
+    of every call;
+  - `default_registry()`, with about 55 tools grouped by step:
+    - `signal.*`: band-pass with notch and decimation, chunked for long records; AR fit and innovations;
+    - `indicator.*`: DWT band energy, DFA (log F and α), log spectrum and rhythm peak, Kuramoto order parameter per
+      channel group, Ledoit–Wolf Mahalanobis distance with per-unit contributions, common mode;
+    - `background.artifact_mask`;
+    - `scale.*`: robust z, standard z, the recent past;
+    - `smooth.trailing_mean`, `aggregate.over_units`;
+    - `threshold.*`: GEV on block maxima with Šidák over series, POT/GPD, Šidák;
+    - `events.*`: any above, runs, alarms, exceedances, rescue path, declustering;
+    - `calibration.*`: run probability, exceedance curve;
+    - `where.*`: latency, unit thresholds, footprint, residual z beyond the common mode, Spearman agreement, sign
+      test, cascade, `rank_sources`;
+    - `graph.*`: scalp 10–20 adjacency, group adjacency, dependence graphs, the graph-value rule (a)–(c) with the
+      Nadeau–Bengio corrected test;
+    - `model.*`: GNN/GAT fitted together with the empty graph, occlusion;
+    - `data.*`.
+- `graph_evt_agent.procedure`:
+  - `Step` and `ProcedureSpec`, with JSON round-trip, SHA-256 hash, validation and `legacy_v02`;
+  - `ProcedureAgent`: a frozen spec, `expected_hash`, input checksums and a trace;
+  - `ProcedureResult.evidence()`;
+  - `SpecAdvisor`: an LLM proposes a spec from the tool schema and the background only.
+- `graph_evt_agent.presets`:
+  - `engine_cmapss`, `market_sp500`, `brain_scalp_eeg`;
+  - `GAMMAS`.
+- `graph_evt_agent.datasets`:
+  - checksum-verified downloads with a local cache (`$GRAPH_EVT_DATA`);
+  - C-MAPSS, S&P 500 and Siena loaders;
+  - `EDFRecord`, a lazy, memory-mapped EDF reader (in `tools.signal`).
+- `graph_evt_agent.worked_examples`: `engine()`, `market()`, `brain()` and `compare()`.
+- `evaluation.score_events`, `chance_hit_probability`, `chance_p`.
+- `visualization`: `plot_ratio_events`, `plot_calibration`, `plot_where_units`, `plot_graph_where`.
+- `examples/engine_cmapss`, `examples/market_sp500`, `examples/brain_siena`:
+  - `fetch.py`, `run.py`, `expected.json` and a README each;
+  - all frozen numbers are reproduced (engine 29/29 including the γ curve, market 23/23, brain 7/7 with all 37
+    events identical).
+- Notebooks:
+  - `06_procedure_tools_graph`;
+  - `07_engine_cmapss`, `08_market_sp500`, `09_brain_siena`;
+  - a procedure section at the end of `01`.
+- `docs/PROCEDURE.md`: the math of each step, and how the graph approach answers "when" and "where".
+- Tests:
+  - `tests/test_tools.py`, `tests/test_procedure.py`;
+  - `tests/test_examples_data.py`, marked `data` and skipped by default (`pytest -m data`).
+
+### Changed
+
+- The version is 0.3.0.
+- The README, `PIPELINE.md` and `OVERVIEW.md` describe the procedure and the tools.
+
 ## [0.2.0] – 2026-12-09
 
 EVT detection with DFA and onset refinement for one-channel (1-D) series. Everything new is
